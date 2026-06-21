@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASKNEXA_", env_file=".env")
 
     app_name: str = "AskNexa"
-    app_version: str = "1.0.0"
+    app_version: str = "1.0.1"
     secret_key: str = "asknexa-change-me-in-production-use-openssl-rand"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 480

@@ -2,16 +2,17 @@
 
 **AskNexa** is a fully offline RAG-based AI chatbot for document processing and marketing content generation. It runs on CPU-only Linux servers without a GPU, using local Ollama models and sentence-transformer embeddings.
 
-**Version:** 1.0.0 (initial release)
+**Version:** 1.0.1
 
 ## Features
 
 - **Fully offline operation** — no internet required on the target server after installation
 - **Multi-format document processing** — PDF, DOCX, TXT, XLSX, CSV
 - **RAG-powered chat** — fast responses using pre-indexed document embeddings
-- **Reusable chat sessions** — browse and continue previous conversations
+- **Per-user isolation** — each user has their own documents, chat sessions, and RAG index scope
+- **Reusable chat sessions** — browse and continue previous conversations (private per user)
 - **Marketing content generation** — LinkedIn posts, brochures, flyers, website content, email campaigns
-- **User management** — admin-controlled user accounts with role-based access
+- **User management** — admin-controlled user accounts with role-based access (users cannot see each other's data)
 - **Forced password change** — all new users must change password on first login
 - **Progress tracking** — progress bars and success messages for upload and chat operations
 - **Admin error visibility** — admins see detailed errors; regular users see success/failure only
@@ -24,7 +25,7 @@ AskNexa/
 ├── backend/
 │   ├── app/              # FastAPI application
 │   │   ├── api/          # REST API routes
-│   │   ├── core/         # Auth, progress tracking
+│   │   ├── core/         # Auth, progress tracking, document ownership
 │   │   ├── models/       # SQLAlchemy ORM
 │   │   ├── schemas/      # Pydantic models
 │   │   └── services/     # RAG, LLM, document processing
@@ -229,8 +230,23 @@ sudo journalctl -u asknexa -f
 Admin users can:
 - Add and deactivate users
 - Select the active LLM model
-- View system health, Ollama status, and indexed chunk count
+- View system health, Ollama status, and their own indexed chunk count
 - See detailed error messages (regular users see generic messages only)
+
+Admin users **cannot** see other users' documents, chat sessions, or RAG data.
+
+### User Isolation
+
+Each AskNexa user has a completely private workspace:
+
+| Data | Isolation |
+|------|-----------|
+| Chat sessions | Only the owning user's sessions are listed and accessible |
+| Uploaded documents | Listed, stored, and deleted per user (`data/uploads/user_{id}/`) |
+| RAG search | ChromaDB queries filter by `user_id` — users only search their own documents |
+| Marketing / chat RAG | Context built only from the logged-in user's indexed files |
+
+After upgrading to v1.0.1+, users must **logout and login again** to receive a new JWT token.
 
 ---
 
@@ -244,6 +260,8 @@ Admin users can:
 | `venv/bin/python: No such file` | `rm -rf venv` then re-run `bash scripts/install.sh` |
 | Upload succeeds but no success message | Update `backend/static/app.js` (uses progress polling) |
 | Chat says "can't access PDF" | Start **New Chat**; ensure RAG checkbox is on; re-upload document |
+| See another user's documents | Upgrade to v1.0.1+; logout/login; hard-refresh browser |
+| See another user's chats after login | Logout fully before switching users; start **New Chat** after login |
 | Admin shows 0 indexed chunks | Re-upload document; check embedding model at `models/embeddings/all-MiniLM-L6-v2/` |
 
 ---
@@ -263,12 +281,17 @@ Environment variables (set in `.env` or systemd service):
 
 ## Updating AskNexa
 
+1. Pull or copy the updated AskNexa directory to target server
+2. `sudo systemctl restart asknexa`
+3. Hard-refresh browser (`Ctrl+Shift+R`)
+4. **All users must logout and login again** after security/isolation updates
+
+For major version upgrades (new Python packages or bundle):
+
 1. Prepare updated bundle on dev machine (or run `download_bundle_linux.sh` on target if online)
-2. Copy updated AskNexa directory to target server
-3. `rm -rf venv` (if Python or OS changed)
-4. `bash scripts/install.sh`
-5. `sudo systemctl restart asknexa`
-6. Hard-refresh browser (`Ctrl+Shift+R`)
+2. `rm -rf venv` (if Python or OS changed)
+3. `bash scripts/install.sh`
+4. `sudo systemctl restart asknexa`
 
 ---
 

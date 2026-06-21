@@ -5,6 +5,33 @@ All notable changes to AskNexa are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.0.1] - 2026-06-20
+
+### Fixed
+
+- **Per-user isolation** — users can no longer see each other's chat sessions, uploaded documents, or RAG search results
+- Document list API now filters by `uploaded_by` (current user only)
+- Document delete restricted to document owner (403 for other users)
+- ChromaDB vector search scoped by `user_id` metadata on all queries and fallbacks
+- RAG and marketing content generation use only the logged-in user's indexed documents
+- Chat sessions on logout/login — UI clears previous user's session list and messages
+- Document list UI cleared on login/logout to prevent stale HTML from previous user
+
+### Changed
+
+- JWT tokens now include `uid` (user id) for reliable per-user identity
+- Uploads stored per user under `data/uploads/user_{id}/`
+- Document API responses include `uploaded_by` field
+- Document list API returns `Cache-Control: no-store` to prevent browser caching
+- Static and React UIs filter documents client-side by `uploaded_by` as defense-in-depth
+- Admin health `indexed_chunks` shows count for the logged-in admin only (not global)
+- Added `backend/app/core/documents.py` with shared ownership helpers
+
+### Notes
+
+- After upgrading to 1.0.1, all users must **logout and re-login** to get new JWT tokens
+- Documents indexed before 1.0.1 without `user_id` in ChromaDB should be **re-uploaded** per user
+
 ## [1.0.0] - 2026-06-20
 
 **Initial release of AskNexa** — offline RAG-based AI chatbot for document processing and marketing content generation on CPU-only Linux servers.
@@ -59,4 +86,5 @@ and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - ChromaDB metadata uses string types for cross-version compatibility
 - Python 3.9+ compatibility via `from __future__ import annotations` in backend modules
 
+[1.0.1]: https://github.com/your-org/AskNexa/releases/tag/v1.0.1
 [1.0.0]: https://github.com/your-org/AskNexa/releases/tag/v1.0.0

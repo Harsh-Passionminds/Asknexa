@@ -1,20 +1,21 @@
 # AskNexa Developer Guide
 
-This document helps developers customize, extend, and deploy **AskNexa** (v1.0.0). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
+This document helps developers customize, extend, and deploy **AskNexa** (v1.0.1). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
 
 ---
 
 ## Table of Contents
 
 1. [Project Structure](#project-structure)
-2. [Installation for Developers](#installation-for-developers)
-3. [Customizing the UI](#customizing-the-ui)
-4. [Customizing the Backend](#customizing-the-backend)
-5. [API Overview](#api-overview)
-6. [RAG Pipeline](#rag-pipeline)
-7. [Adding Features](#adding-features)
-8. [Deployment Checklist](#deployment-checklist)
-9. [Troubleshooting for Developers](#troubleshooting-for-developers)
+2. [User Isolation](#user-isolation)
+3. [Installation for Developers](#installation-for-developers)
+4. [Customizing the UI](#customizing-the-ui)
+5. [Customizing the Backend](#customizing-the-backend)
+6. [API Overview](#api-overview)
+7. [RAG Pipeline](#rag-pipeline)
+8. [Adding Features](#adding-features)
+9. [Deployment Checklist](#deployment-checklist)
+10. [Troubleshooting for Developers](#troubleshooting-for-developers)
 
 ---
 
@@ -34,7 +35,8 @@ AskNexa/
 │   │   │   ├── admin.py            # Users, models, health
 │   │   │   └── progress.py         # SSE + polling progress
 │   │   ├── core/
-│   │   │   ├── auth.py             # JWT, bcrypt, role checks
+│   │   │   ├── auth.py             # JWT (with uid), bcrypt, role checks
+│   │   │   ├── documents.py        # Per-user document ownership helpers
 │   │   │   └── progress.py         # In-memory progress tracker
 │   │   ├── models/orm.py           # User, ChatSession, Document, etc.
 │   │   ├── schemas/__init__.py     # Pydantic request/response models
@@ -72,6 +74,54 @@ AskNexa/
 ├── CHANGELOG.md
 └── DEVELOPER.md                    # This file
 ```
+
+---
+
+## User Isolation
+
+AskNexa enforces **complete per-user data isolation**. When adding features, always scope data to `current_user.id`.
+
+### What is isolated
+
+| Resource | Backend enforcement | Storage |
+|----------|---------------------|---------|
+| Chat sessions | `ChatSession.user_id == current_user.id` | SQLite |
+| Documents (list/delete) | `Document.uploaded_by == current_user.id` | SQLite |
+| File uploads | `save_upload_file(..., user_id)` | `data/uploads/user_{id}/` |
+| Vector index | `user_id` in ChromaDB metadata + `where` filter | `data/chroma/` |
+| RAG chat | `search_similar(query, user_id)` | ChromaDB |
+| Marketing RAG | `build_rag_context(topic, user_id)` | ChromaDB |
+
+### Key files
+
+```python
+# List only current user's documents
+from app.core.documents import list_user_documents, get_owned_document
+
+docs = await list_user_documents(db, current_user.id)
+doc = await get_owned_document(db, document_id, current_user)  # 403 if not owner
+
+# RAG search scoped to user
+chunks = search_similar(query, user_id=current_user.id)
+
+# JWT includes user id (uid) — issued on login
+create_access_token(data={"sub": user.username, "uid": user.id, "role": user.role.value})
+```
+
+### UI expectations
+
+- Clear chat sessions and document list on **logout** and **login**
+- Use `cache: 'no-store'` on API fetches
+- Filter documents client-side: `docs.filter(d => d.uploaded_by === user.id)`
+- React: remount `DocumentManager` with `key={user?.id}` on user change
+
+### Adding new features
+
+Any new user-owned resource must:
+1. Store `user_id` / `uploaded_by` foreign key in the database
+2. Filter all list/get/delete queries by `current_user.id`
+3. Tag ChromaDB metadata with `user_id` if indexed for RAG
+4. Clear UI state on logout/login
 
 ---
 
@@ -395,13 +445,15 @@ Base URL: `http://<host>:8080/api`
 | GET | `/chat/templates` | Marketing templates |
 | POST | `/chat/generate-marketing` | Generate marketing content |
 
-### Documents
+### Documents (current user only)
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| GET | `/documents/` | List documents |
+| GET | `/documents/` | List documents uploaded by current user |
 | POST | `/documents/upload` | Upload file (multipart) → `{operation_id}` |
-| DELETE | `/documents/{id}` | Delete document |
+| DELETE | `/documents/{id}` | Delete own document (403 if not owner) |
+
+`DocumentResponse` includes `uploaded_by` (user id).
 
 ### Admin (admin role required)
 
@@ -412,7 +464,7 @@ Base URL: `http://<host>:8080/api`
 | DELETE | `/admin/users/{id}` | Deactivate user |
 | GET | `/admin/models` | Get/set LLM model |
 | PUT | `/admin/models` | Update active model |
-| GET | `/admin/health` | System health + indexed chunk count |
+| GET | `/admin/health` | System health + indexed chunks (current admin user only) |
 
 ### Progress
 
@@ -428,7 +480,9 @@ Interactive API docs: `http://<host>:8080/docs` (when server is running).
 ## RAG Pipeline
 
 ```
-Upload file
+Upload file (per user)
+    ↓
+ingestion.py           → save to data/uploads/user_{id}/
     ↓
 document_processor.py  → extract text
     ↓
@@ -436,11 +490,11 @@ chunker.py             → split into overlapping chunks
     ↓
 embeddings.py          → sentence-transformers encode
     ↓
-vector_store.py        → ChromaDB index (data/chroma/)
+vector_store.py        → ChromaDB index with user_id metadata
     ↓
-Chat query
+Chat query (same user)
     ↓
-vector_store.search_similar()  → top-k chunks
+vector_store.search_similar(query, user_id)  → top-k chunks (user-scoped)
     ↓
 rag_service.py         → build prompt with DOCUMENT EXCERPTS
     ↓
@@ -450,8 +504,8 @@ Response to user
 ```
 
 **Data locations on target:**
-- Uploads: `data/uploads/`
-- Vector index: `data/chroma/`
+- Uploads: `data/uploads/user_{id}/` (per user)
+- Vector index: `data/chroma/` (shared store, filtered by `user_id` metadata)
 - SQLite DB: `data/asknexa.db`
 
 ---
@@ -460,11 +514,12 @@ Response to user
 
 ### Example: add a "Summarize document" button
 
-1. **Backend** — add endpoint in `api/documents.py`:
+1. **Backend** — add endpoint in `api/documents.py` using ownership helper:
    ```python
    @router.post("/{document_id}/summarize")
-   async def summarize_document(document_id: int, ...):
-       # fetch chunks from ChromaDB, call ollama_service.generate()
+   async def summarize_document(document_id: int, current_user: User = Depends(get_current_user), db: ...):
+       doc = await get_owned_document(db, document_id, current_user)
+       # fetch user-scoped chunks: search_similar(..., user_id=current_user.id)
    ```
 
 2. **UI** — add button in `backend/static/app.js` → `loadDocuments()`:
@@ -491,7 +546,9 @@ Response to user
 - [ ] Admin login works; password change enforced
 - [ ] Document upload shows success message
 - [ ] Chat with RAG returns answers from uploaded documents
-- [ ] Admin health shows `indexed_chunks > 0` after upload
+- [ ] User A cannot see User B's documents or chat sessions
+- [ ] Logout/login clears previous user's UI state
+- [ ] Admin health shows `indexed_chunks > 0` after that admin uploads a document
 
 ---
 
@@ -503,6 +560,14 @@ Response to user
 - Check `main.py` → `_resolve_static_dir()` path logic
 - Restart service after copying static files
 
+### Users see each other's documents or chats
+
+- Ensure v1.0.1+ is deployed (`grep list_user_documents backend/app/api/documents.py`)
+- Users must **logout and login** after upgrade (new JWT with `uid`)
+- Hard-refresh browser (`Ctrl+Shift+R`)
+- Verify `backend/static/app.js` clears document list on login/logout
+- Re-upload documents after upgrade (old ChromaDB chunks may lack `user_id`)
+
 ### RAG not using documents
 
 - Check Admin → indexed chunks > 0
@@ -511,10 +576,11 @@ Response to user
 - Inspect `rag_service.py` prompt in logs (add temporary `print(prompt)`)
 - Re-upload document to re-index with current embedding model
 
-### ChromaDB metadata errors
+### ChromaDB metadata
 
 - Metadata values must be strings, ints, floats, or bools (ChromaDB requirement)
-- `vector_store.py` stores `document_id` as string
+- `vector_store.py` stores `document_id` and `user_id` as strings
+- All queries must include `where={"user_id": str(user_id)}`
 
 ### Progress not updating in UI
 
@@ -532,6 +598,6 @@ Response to user
 
 ## Version
 
-This guide applies to **AskNexa v1.0.0** (initial release).
+This guide applies to **AskNexa v1.0.1**.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history and [README.md](README.md) for user-facing installation instructions.
