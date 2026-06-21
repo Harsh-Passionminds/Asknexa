@@ -2,7 +2,7 @@
  * AskNexa document management component
  */
 import { useState, useEffect, useRef } from 'react';
-import { documents, trackProgress, isAdmin } from '../api';
+import { documents, trackProgress, isAdmin, getUser } from '../api';
 import ProgressBar from './ProgressBar';
 
 export default function DocumentManager() {
@@ -20,8 +20,10 @@ export default function DocumentManager() {
 
   const loadDocs = async () => {
     try {
+      const currentUser = getUser();
       const list = await documents.list();
-      setDocs(list);
+      const owned = currentUser ? list.filter((d) => d.uploaded_by === currentUser.id) : list;
+      setDocs(owned);
     } catch (err) {
       setError(isAdmin() ? err.message : 'Failed to load documents');
     }

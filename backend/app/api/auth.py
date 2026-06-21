@@ -34,7 +34,7 @@ async def login(
         )
 
     token = create_access_token(
-        data={"sub": user.username, "role": user.role.value},
+        data={"sub": user.username, "uid": user.id, "role": user.role.value},
         expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
     )
     return TokenResponse(
@@ -55,7 +55,7 @@ async def login_json(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
 
     token = create_access_token(
-        data={"sub": user.username, "role": user.role.value},
+        data={"sub": user.username, "uid": user.id, "role": user.role.value},
         expires_delta=timedelta(minutes=settings.access_token_expire_minutes),
     )
     return TokenResponse(

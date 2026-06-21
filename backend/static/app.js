@@ -10,7 +10,7 @@ let isAdmin = () => user?.role === 'admin';
 async function api(path, opts = {}) {
   const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...opts.headers };
   if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`${API}${path}`, { ...opts, headers });
+  const res = await fetch(`${API}${path}`, { ...opts, headers, cache: 'no-store' });
   if (res.status === 401) { logout(); throw new Error('Session expired'); }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
@@ -43,19 +43,37 @@ function showPanel(name) {
   if (name === 'admin') loadAdmin();
 }
 
+function clearDocumentsUI() {
+  const list = document.getElementById('doc-list');
+  if (list) list.innerHTML = '<div class="empty">No documents uploaded</div>';
+  setMsg('doc-error', '');
+  setMsg('doc-success', '');
+  const progress = document.getElementById('doc-progress');
+  if (progress) progress.classList.add('hidden');
+}
+
 function logout() {
-  token = null; user = null;
+  token = null;
+  user = null;
+  activeSession = null;
   localStorage.removeItem('asknexa_token');
   localStorage.removeItem('asknexa_user');
   document.getElementById('app').classList.add('hidden');
   document.getElementById('login-screen').classList.remove('hidden');
+  document.getElementById('chat-messages').innerHTML = '';
+  document.getElementById('session-list').innerHTML = '';
+  clearDocumentsUI();
 }
 
 async function initApp() {
+  activeSession = null;
+  clearDocumentsUI();
   document.getElementById('login-screen').classList.add('hidden');
   document.getElementById('app').classList.remove('hidden');
   document.getElementById('username-display').textContent = user.username;
   document.getElementById('admin-nav').classList.toggle('hidden', !isAdmin());
+  document.getElementById('chat-messages').innerHTML =
+    '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>';
   await loadSessions();
   showPanel('chat');
 }
@@ -100,7 +118,8 @@ async function sendChat() {
 }
 
 async function loadDocuments() {
-  const docs = await api('/documents/');
+  if (!user) return;
+  const docs = (await api('/documents/')).filter((d) => d.uploaded_by === user.id);
   document.getElementById('doc-list').innerHTML = docs.length ? docs.map(d =>
     `<div class="doc-item">
       <span>${esc(d.original_name)}
@@ -124,6 +143,7 @@ async function uploadDoc(file) {
       method: 'POST',
       headers: { Authorization: `Bearer ${token}` },
       body: form,
+      cache: 'no-store',
     });
     if (!res.ok) throw new Error((await res.json()).detail || 'Upload failed');
     const { operation_id } = await res.json();

@@ -70,10 +70,18 @@ async def get_current_user(
     try:
         payload = jwt.decode(token, settings.secret_key, algorithms=[settings.algorithm])
         username: str | None = payload.get("sub")
+        user_id: int | None = payload.get("uid")
         if username is None:
             raise credentials_exception
     except JWTError as exc:
         raise credentials_exception from exc
+
+    if user_id is not None:
+        result = await db.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        if user is None or user.username != username or not user.is_active:
+            raise credentials_exception
+        return user
 
     user = await get_user_by_username(db, username)
     if user is None or not user.is_active:

@@ -83,6 +83,7 @@ class DocumentResponse(BaseModel):
     status: str
     chunk_count: int
     error_message: Optional[str]
+    uploaded_by: int
     created_at: datetime
 
     model_config = {"from_attributes": True}

@@ -40,6 +40,8 @@ export default function App() {
     setAuthenticated(true);
     setUser(userData);
     setMustChangePassword(result.must_change_password);
+    setActiveSession(null);
+    setSessions([]);
     loadSessions();
   };
 
@@ -144,7 +146,7 @@ export default function App() {
         {view === 'chat' && (
           <ChatView sessionId={activeSession} onSessionChange={handleSessionChange} />
         )}
-        {view === 'documents' && <DocumentManager />}
+        {view === 'documents' && <DocumentManager key={user?.id} />}
         {view === 'marketing' && (
           <MarketingPanel
             sessionId={activeSession}

@@ -57,9 +57,9 @@ async def get_or_create_session(
     return session
 
 
-def build_rag_context(query: str) -> str:
-    """Retrieve and format relevant context for AskNexa RAG."""
-    chunks = search_similar(query)
+def build_rag_context(query: str, user_id: int) -> str:
+    """Retrieve and format relevant context for AskNexa RAG (user-scoped)."""
+    chunks = search_similar(query, user_id=user_id)
     if not chunks:
         return ""
 
@@ -96,7 +96,7 @@ async def generate_chat_response(
         system = system_override or CHAT_SYSTEM_PROMPT
         prompt = prompt_override
     elif use_rag:
-        context = build_rag_context(message)
+        context = build_rag_context(message, user_id)
         system = RAG_SYSTEM_PROMPT
         if context:
             prompt = (
@@ -109,7 +109,7 @@ async def generate_chat_response(
         else:
             from app.services.vector_store import get_indexed_chunk_count
 
-            indexed = get_indexed_chunk_count()
+            indexed = get_indexed_chunk_count(user_id)
             if indexed > 0:
                 prompt = (
                     f"Documents are indexed ({indexed} chunks) but no close match was found for this question.\n"

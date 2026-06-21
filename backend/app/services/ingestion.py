@@ -53,9 +53,10 @@ async def ingest_document(
             raise ValueError("Document produced no indexable chunks")
 
         await progress_tracker.update(op_id, 60, f"Generating embeddings for {len(chunks)} chunks...")
-        delete_document_chunks(doc.id)
+        delete_document_chunks(doc.id, user_id=user_id)
         add_document_chunks(
             doc.id,
+            user_id,
             chunks,
             metadata={"filename": original_name, "file_type": doc.file_type},
         )
@@ -77,20 +78,23 @@ async def ingest_document(
         return doc
 
 
-async def save_upload_file(content: bytes, original_name: str) -> Path:
-    """Save uploaded file to AskNexa uploads directory."""
-    settings.uploads_dir.mkdir(parents=True, exist_ok=True)
+async def save_upload_file(content: bytes, original_name: str, user_id: int) -> Path:
+    """Save uploaded file to AskNexa user-specific uploads directory."""
+    user_dir = settings.uploads_dir / f"user_{user_id}"
+    user_dir.mkdir(parents=True, exist_ok=True)
     ext = Path(original_name).suffix
     filename = f"{uuid.uuid4().hex}{ext}"
-    file_path = settings.uploads_dir / filename
+    file_path = user_dir / filename
     file_path.write_bytes(content)
     return file_path
 
 
 async def delete_document(db: AsyncSession, doc: Document) -> None:
     """Remove document from AskNexa storage and vector index."""
-    delete_document_chunks(doc.id)
-    file_path = settings.uploads_dir / doc.filename
+    delete_document_chunks(doc.id, user_id=doc.uploaded_by)
+    file_path = settings.uploads_dir / f"user_{doc.uploaded_by}" / doc.filename
+    if not file_path.exists():
+        file_path = settings.uploads_dir / doc.filename
     if file_path.exists():
         file_path.unlink()
     await db.delete(doc)

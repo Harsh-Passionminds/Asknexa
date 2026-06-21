@@ -127,7 +127,7 @@ async def generate_marketing(
     """Generate marketing content using AskNexa templates."""
     is_admin = current_user.role == UserRole.ADMIN
     try:
-        context = build_rag_context(request.topic)
+        context = build_rag_context(request.topic, current_user.id)
         system, prompt = build_marketing_prompt(
             request.template_type,
             request.topic,

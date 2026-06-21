@@ -23,7 +23,7 @@ async function apiRequest(path, options = {}) {
     headers['Content-Type'] = 'application/json';
   }
 
-  const response = await fetch(`${API_BASE}${path}`, { ...options, headers });
+  const response = await fetch(`${API_BASE}${path}`, { ...options, headers, cache: 'no-store' });
 
   if (response.status === 401) {
     localStorage.removeItem('asknexa_token');

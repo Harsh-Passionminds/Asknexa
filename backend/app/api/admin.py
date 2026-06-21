@@ -124,5 +124,5 @@ async def system_health(
         "ollama_reachable": ollama_ok,
         "ollama_url": settings.ollama_base_url,
         "default_model": settings.default_llm_model,
-        "indexed_chunks": get_indexed_chunk_count(),
+        "indexed_chunks": get_indexed_chunk_count(admin.id),
     }

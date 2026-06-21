@@ -5,11 +5,11 @@ from __future__ import annotations
 import asyncio
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
-from sqlalchemy import select
+from fastapi import APIRouter, Depends, File, HTTPException, Response, UploadFile, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.auth import get_current_user, sanitize_error_for_user
+from app.core.documents import get_owned_document, list_user_documents
 from app.core.progress import progress_tracker
 from app.database import AsyncSessionLocal, get_db
 from app.models.orm import Document, User, UserRole
@@ -36,10 +36,11 @@ async def _process_document_background(
 async def list_documents(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
+    response: Response,
 ):
-    """List all AskNexa indexed documents."""
-    result = await db.execute(select(Document).order_by(Document.created_at.desc()))
-    return result.scalars().all()
+    """List AskNexa documents uploaded by the current user only."""
+    response.headers["Cache-Control"] = "no-store"
+    return await list_user_documents(db, current_user.id)
 
 
 @router.post("/upload")
@@ -60,7 +61,7 @@ async def upload_document(
 
     try:
         content = await file.read()
-        file_path = await save_upload_file(content, file.filename)
+        file_path = await save_upload_file(content, file.filename, current_user.id)
 
         asyncio.create_task(
             _process_document_background(file_path, file.filename, current_user.id, operation_id)
@@ -79,12 +80,9 @@ async def remove_document(
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Delete a document from AskNexa."""
+    """Delete a document from AskNexa (owner only)."""
     is_admin = current_user.role == UserRole.ADMIN
-    result = await db.execute(select(Document).where(Document.id == document_id))
-    doc = result.scalar_one_or_none()
-    if not doc:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found")
+    doc = await get_owned_document(db, document_id, current_user)
 
     try:
         await delete_document(db, doc)
