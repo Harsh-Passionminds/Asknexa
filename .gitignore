@@ -1,0 +1,39 @@
+# AskNexa - Git ignore patterns
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.venv/
+env/
+.env
+*.egg-info/
+dist/
+build/
+*.egg
+
+# AskNexa runtime data
+data/
+*.db
+*.sqlite3
+chroma/
+
+# Frontend
+frontend/node_modules/
+frontend/dist/
+
+# Bundle artifacts (generated on dev machine)
+bundle/
+offline-packages/
+models/
+
+# IDE
+.idea/
+.vscode/
+*.swp
+.DS_Store
+
+# Logs
+*.log
+logs/

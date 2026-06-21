@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AskNexa</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <!-- AskNexa login -->
+  <div id="login-screen">
+    <div class="login-card">
+      <h1>AskNexa</h1>
+      <p>Offline AI Document Assistant</p>
+      <form id="login-form">
+        <div class="form-group"><label>Username</label><input id="login-user" required autofocus /></div>
+        <div class="form-group"><label>Password</label><input id="login-pass" type="password" required /></div>
+        <div id="login-error" class="error"></div>
+        <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Sign In</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- AskNexa password change -->
+  <div id="pwd-screen" class="hidden" style="display:flex;align-items:center;justify-content:center;height:100vh">
+    <div class="login-card">
+      <h1>AskNexa</h1>
+      <p>Change your password to continue</p>
+      <form id="pwd-form">
+        <div class="form-group"><label>Current Password</label><input id="pwd-current" type="password" required /></div>
+        <div class="form-group"><label>New Password</label><input id="pwd-new" type="password" required minlength="8" /></div>
+        <div id="pwd-error" class="error"></div>
+        <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Change Password</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- AskNexa main app -->
+  <div id="app" class="hidden">
+    <aside class="sidebar">
+      <div class="sidebar-header"><h1>AskNexa</h1><small style="color:var(--muted)">Offline Document AI</small></div>
+      <div class="nav">
+        <button data-panel="chat" class="active">Chat</button>
+        <button data-panel="documents">Documents</button>
+        <button data-panel="admin" id="admin-nav" class="hidden">Admin</button>
+      </div>
+      <button id="new-chat-btn" class="btn-primary" style="margin:0.5rem;font-size:0.8rem">+ New Chat</button>
+      <div id="session-list" class="sessions"></div>
+      <div class="user-bar">
+        <span id="username-display"></span>
+        <button id="logout-btn" class="btn-secondary" style="font-size:0.75rem;padding:0.3rem 0.6rem">Logout</button>
+      </div>
+    </aside>
+    <main class="main">
+      <div id="panel-chat" class="panel active">
+        <div class="chat-wrap">
+          <div id="chat-messages" class="chat-messages"></div>
+          <div class="chat-footer">
+            <div id="chat-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
+            <div id="chat-error" class="error"></div>
+            <div class="chat-options">
+              <input type="checkbox" id="use-rag" checked />
+              <label for="use-rag">Use uploaded documents (RAG)</label>
+            </div>
+            <div class="chat-input-row">
+              <textarea id="chat-input" rows="2" placeholder="Ask AskNexa about your documents..."></textarea>
+              <button id="send-btn" class="btn-primary">Send</button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div id="panel-documents" class="panel">
+        <div class="panel-scroll">
+        <h2 style="margin-bottom:1rem">Documents</h2>
+        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:1rem">Upload PDF, DOCX, TXT, XLSX, CSV</p>
+        <input type="file" id="file-input" accept=".pdf,.docx,.txt,.xlsx,.csv" />
+        <div id="doc-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
+        <div id="doc-error" class="error"></div>
+        <div id="doc-success" class="success"></div>
+        <div id="doc-list" style="margin-top:1rem"></div>
+        </div>
+      </div>
+      <div id="panel-admin" class="panel">
+        <div class="panel-scroll">
+        <h2 style="margin-bottom:1rem">Admin</h2>
+        <div id="health-info" style="font-size:0.85rem;margin-bottom:1rem;padding:1rem;background:var(--surface);border:1px solid var(--border);border-radius:8px"></div>
+        <h3 style="margin-bottom:0.5rem">LLM Model</h3>
+        <select id="model-select" style="max-width:300px;margin-bottom:1.5rem"></select>
+        <div id="admin-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
+        <h3 style="margin-bottom:0.5rem">Add User</h3>
+        <form id="add-user-form" style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:1.5rem">
+          <input id="new-user" placeholder="Username" required style="max-width:150px" />
+          <input id="new-pass" type="password" placeholder="Password" required minlength="8" style="max-width:150px" />
+          <select id="new-role" style="max-width:100px"><option value="user">User</option><option value="admin">Admin</option></select>
+          <button type="submit" class="btn-primary">Add</button>
+        </form>
+        <div id="admin-error" class="error"></div>
+        <table><thead><tr><th>User</th><th>Role</th><th>Status</th></tr></thead><tbody id="user-table"></tbody></table>
+        </div>
+      </div>
+    </main>
+  </div>
+  <script src="/app.js"></script>
+</body>
+</html>

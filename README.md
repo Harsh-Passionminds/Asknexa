@@ -1,0 +1,287 @@
+# AskNexa
+
+**AskNexa** is a fully offline RAG-based AI chatbot for document processing and marketing content generation. It runs on CPU-only Linux servers without a GPU, using local Ollama models and sentence-transformer embeddings.
+
+**Version:** 1.0.0 (initial release)
+
+## Features
+
+- **Fully offline operation** — no internet required on the target server after installation
+- **Multi-format document processing** — PDF, DOCX, TXT, XLSX, CSV
+- **RAG-powered chat** — fast responses using pre-indexed document embeddings
+- **Reusable chat sessions** — browse and continue previous conversations
+- **Marketing content generation** — LinkedIn posts, brochures, flyers, website content, email campaigns
+- **User management** — admin-controlled user accounts with role-based access
+- **Forced password change** — all new users must change password on first login
+- **Progress tracking** — progress bars and success messages for upload and chat operations
+- **Admin error visibility** — admins see detailed errors; regular users see success/failure only
+- **Bundled static UI** — works without Node.js on the target server (`backend/static/`)
+
+## Architecture
+
+```
+AskNexa/
+├── backend/
+│   ├── app/              # FastAPI application
+│   │   ├── api/          # REST API routes
+│   │   ├── core/         # Auth, progress tracking
+│   │   ├── models/       # SQLAlchemy ORM
+│   │   ├── schemas/      # Pydantic models
+│   │   └── services/     # RAG, LLM, document processing
+│   └── static/           # Bundled UI (no npm build required) ★ production default
+├── frontend/             # Optional React + Vite UI (takes priority if built)
+├── scripts/              # Installation and bundle scripts
+├── models/               # Offline embedding models
+├── bundle/               # Offline Python packages and Ollama models
+└── data/                 # Runtime data (created on install)
+```
+
+### Technology Stack
+
+| Component | Technology | Purpose |
+|-----------|-----------|---------|
+| Backend | FastAPI + Uvicorn | REST API server |
+| UI (production) | `backend/static/` | Bundled HTML/CSS/JS — no build step |
+| UI (optional) | React + Vite (`frontend/`) | Full-featured UI when `frontend/dist` exists |
+| Database | SQLite | Users, sessions, documents |
+| Vector Store | ChromaDB | Document embeddings for RAG |
+| Embeddings | all-MiniLM-L6-v2 | CPU-friendly sentence embeddings |
+| LLM | Ollama (llama3.2:3b) | Local CPU inference |
+| Auth | JWT + bcrypt | User authentication |
+
+### Recommended CPU Models (No GPU)
+
+| Model | Size | Use Case |
+|-------|------|----------|
+| `llama3.2:3b` | ~2GB | Default — good balance of speed and quality |
+| `phi3:mini` | ~2.3GB | Fast responses, good for chat |
+| `qwen2.5:3b` | ~2GB | Strong multilingual support |
+| `gemma2:2b` | ~1.6GB | Fastest, lighter workloads |
+
+---
+
+## Installation
+
+AskNexa supports three deployment paths. Choose based on your environment.
+
+### Prerequisites (all paths)
+
+**On the target Linux server**, confirm Python version first — the bundle must match:
+
+```bash
+python3 --version
+# Example: Python 3.12.3 → use ASKNEXA_TARGET_PYTHON=3.12 everywhere below
+```
+
+Install venv support (required on Debian/Ubuntu):
+
+```bash
+sudo apt update
+sudo apt install -y python3 python3-pip python3.12-venv
+# Replace 3.12 with your Python minor version
+```
+
+---
+
+### Path A — Target server has internet (recommended, simplest)
+
+Copy the AskNexa source to the server, then download packages directly on Linux:
+
+```bash
+# 1. Copy project to target
+rsync -avz AskNexa/ user@target-server:/opt/AskNexa/
+
+# 2. On target server
+cd /opt/AskNexa
+chmod +x scripts/*.sh
+
+# 3. Download Linux Python packages (uses venv — no system pip conflicts)
+bash scripts/download_bundle_linux.sh
+
+# 4. Download embedding model + Ollama models (if dev bundle script available)
+#    Or ensure models/embeddings/all-MiniLM-L6-v2/ and Ollama models are present
+
+# 5. Install AskNexa (run WITHOUT sudo for venv; script uses sudo only for systemd)
+bash scripts/install.sh
+
+# 6. Start service
+sudo systemctl start asknexa
+sudo systemctl status asknexa
+```
+
+---
+
+### Path B — Fully offline target (prepare bundle on dev machine)
+
+**Phase 1: Dev machine with internet**
+
+Requirements:
+- Python 3.10 / 3.11 / 3.12
+- Ollama (for LLM models)
+- **Docker** (recommended on macOS for Linux-compatible wheels)
+- Node.js + npm (optional — for React frontend build)
+
+```bash
+cd AskNexa
+chmod +x scripts/*.sh
+
+# Set Python version to match target server
+export ASKNEXA_TARGET_PYTHON=3.12
+
+# Step 1: Download Linux Python packages
+# macOS — use Docker (recommended):
+bash scripts/download_bundle_docker.sh
+
+# Linux dev machine — direct download:
+bash scripts/download_bundle.sh
+
+# Step 2: Download embedding model, Ollama models, build frontend (skip packages if done above)
+bash scripts/download_bundle.sh --skip-packages
+```
+
+**Phase 2: Transfer to target**
+
+```bash
+rsync -avz AskNexa/ user@target-server:/opt/AskNexa/
+```
+
+**Phase 3: Install on offline target**
+
+```bash
+cd /opt/AskNexa
+chmod +x scripts/*.sh
+
+# Remove broken venv if copied from another OS
+rm -rf venv
+
+bash scripts/install.sh
+sudo systemctl start asknexa
+```
+
+---
+
+### Path C — macOS dev machine → offline Linux (Docker required)
+
+```bash
+export ASKNEXA_TARGET_PYTHON=3.12
+
+# Linux wheels via Docker
+bash scripts/download_bundle_docker.sh
+
+# Models, Ollama, optional frontend build
+bash scripts/download_bundle.sh --skip-packages
+
+# Copy entire folder to target, then install (Phase 3 above)
+```
+
+---
+
+## Access AskNexa
+
+| Item | Value |
+|------|-------|
+| URL | `http://<server-ip>:8080` |
+| Default username | `admin` |
+| Default password | `AskNexa@Admin123` |
+
+Password change is **required** on first login.
+
+### Verify installation
+
+```bash
+# API health
+curl http://localhost:8080/api/health
+
+# UI files present
+ls /opt/AskNexa/backend/static/
+# index.html  app.js  style.css
+
+# Service logs
+sudo journalctl -u asknexa -f
+```
+
+---
+
+## Usage
+
+### Document Upload
+
+1. Open **Documents** in the sidebar
+2. Upload PDF, DOCX, TXT, XLSX, or CSV
+3. Wait for the progress bar and green **"indexed successfully"** message
+4. Document list shows status and chunk count
+
+### Chat with Documents (RAG)
+
+1. Click **+ New Chat** for a fresh session
+2. Ensure **"Use uploaded documents (RAG)"** is checked above the text box
+3. Ask questions about your uploaded documents
+4. Previous sessions appear in the sidebar — click to resume
+
+### Marketing Content
+
+1. Open **Marketing** (React UI) or use the API `/api/chat/generate-marketing`
+2. Select a template (LinkedIn, Brochure, Flyer, Website, Email)
+3. Enter topic and optional instructions
+
+### Admin Panel
+
+Admin users can:
+- Add and deactivate users
+- Select the active LLM model
+- View system health, Ollama status, and indexed chunk count
+- See detailed error messages (regular users see generic messages only)
+
+---
+
+## Troubleshooting
+
+| Problem | Solution |
+|---------|----------|
+| `{"detail":"Not Found"}` on `/` | Copy `backend/static/` to server; restart service |
+| `externally-managed-environment` | Use `bash scripts/download_bundle_linux.sh` (uses venv, not system pip) |
+| `sqlalchemy` missing from bundle | Rebuild bundle with `download_bundle_docker.sh`; match `ASKNEXA_TARGET_PYTHON` |
+| `venv/bin/python: No such file` | `rm -rf venv` then re-run `bash scripts/install.sh` |
+| Upload succeeds but no success message | Update `backend/static/app.js` (uses progress polling) |
+| Chat says "can't access PDF" | Start **New Chat**; ensure RAG checkbox is on; re-upload document |
+| Admin shows 0 indexed chunks | Re-upload document; check embedding model at `models/embeddings/all-MiniLM-L6-v2/` |
+
+---
+
+## Configuration
+
+Environment variables (set in `.env` or systemd service):
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `ASKNEXA_SECRET_KEY` | auto-generated | JWT signing key |
+| `ASKNEXA_DEFAULT_LLM_MODEL` | `llama3.2:3b` | Default Ollama model |
+| `ASKNEXA_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama API URL |
+| `ASKNEXA_EMBEDDING_MODEL_PATH` | `models/embeddings/all-MiniLM-L6-v2` | Local embedding model |
+
+---
+
+## Updating AskNexa
+
+1. Prepare updated bundle on dev machine (or run `download_bundle_linux.sh` on target if online)
+2. Copy updated AskNexa directory to target server
+3. `rm -rf venv` (if Python or OS changed)
+4. `bash scripts/install.sh`
+5. `sudo systemctl restart asknexa`
+6. Hard-refresh browser (`Ctrl+Shift+R`)
+
+---
+
+## Developer Documentation
+
+See **[DEVELOPER.md](DEVELOPER.md)** for:
+- Customizing the UI (`backend/static/` and `frontend/`)
+- Customizing the backend (RAG, API, models, marketing templates)
+- Local development setup
+- API reference overview
+
+---
+
+## License
+
+Proprietary — AskNexa internal use.
