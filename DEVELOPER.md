@@ -466,6 +466,23 @@ Base URL: `http://<host>:8080/api`
 | PUT | `/admin/models` | Update active model |
 | GET | `/admin/health` | System health + indexed chunks (current admin user only) |
 
+### Text to Audio (all authenticated users)
+
+Standalone speech synthesis — not tied to chat sessions.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/tts/config` | Limits and defaults (`max_chars`, speed range, `engine_ready`) |
+| GET | `/tts/voices` | Available Piper voices (US/GB, male/female) |
+| POST | `/tts/synthesize` | `{text, voice_id, speed}` → `{job_id, operation_id, download_url}` |
+| GET | `/tts/{job_id}/download` | Download generated WAV (current user only) |
+
+Voice IDs: `en_us_male`, `en_us_female`, `en_gb_male`, `en_gb_female`.
+
+Poll `/progress/{operation_id}/status` while synthesis runs. Audio files are stored under `data/tts/user_{id}/{job_id}/` and expire after 24 hours (configurable via `ASKNEXA_TTS_JOB_TTL_HOURS`).
+
+Offline assets (bundle): `models/piper/piper` binary + ONNX models in `models/tts/`.
+
 ### Progress
 
 | Method | Endpoint | Description |

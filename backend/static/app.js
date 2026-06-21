@@ -5,6 +5,9 @@ const API = '/api';
 let token = localStorage.getItem('asknexa_token');
 let user = JSON.parse(localStorage.getItem('asknexa_user') || 'null');
 let activeSession = null;
+let ttsConfig = null;
+let ttsAudioUrl = null;
+let ttsGenerating = false;
 let isAdmin = () => user?.role === 'admin';
 
 async function api(path, opts = {}) {
@@ -40,6 +43,7 @@ function showPanel(name) {
   if (panel) panel.classList.add('active');
   if (name === 'chat') loadMessages();
   if (name === 'documents') loadDocuments();
+  if (name === 'tts') loadTtsPanel();
   if (name === 'admin') loadAdmin();
 }
 
@@ -63,6 +67,7 @@ function logout() {
   document.getElementById('chat-messages').innerHTML = '';
   document.getElementById('session-list').innerHTML = '';
   clearDocumentsUI();
+  clearTtsUI();
 }
 
 async function initApp() {
@@ -190,12 +195,164 @@ async function trackProgress(opId, elId) {
   return { done: true, success: false, error: 'Progress tracking timed out' };
 }
 
+function voiceIdFromPrefs(accent, gender) {
+  const map = {
+    'en-US': { female: 'en_us_female', male: 'en_us_male' },
+    'en-GB': { female: 'en_gb_female', male: 'en_gb_male' },
+  };
+  return map[accent]?.[gender] || 'en_us_female';
+}
+
+function loadTtsPreferences() {
+  const prefs = JSON.parse(localStorage.getItem('asknexa_tts_prefs') || '{}');
+  const accentEl = document.getElementById('tts-accent');
+  const genderEl = document.getElementById('tts-gender');
+  const speedEl = document.getElementById('tts-speed');
+  if (prefs.accent && accentEl) accentEl.value = prefs.accent;
+  if (prefs.gender && genderEl) genderEl.value = prefs.gender;
+  if (prefs.speed && speedEl) {
+    speedEl.value = prefs.speed;
+    document.getElementById('tts-speed-value').textContent = Number(prefs.speed).toFixed(2);
+  }
+}
+
+function saveTtsPreferences() {
+  localStorage.setItem('asknexa_tts_prefs', JSON.stringify({
+    accent: document.getElementById('tts-accent').value,
+    gender: document.getElementById('tts-gender').value,
+    speed: document.getElementById('tts-speed').value,
+  }));
+}
+
+function clearTtsUI() {
+  setMsg('tts-error', '');
+  setMsg('tts-success', '');
+  document.getElementById('tts-result')?.classList.add('hidden');
+  const progress = document.getElementById('tts-progress');
+  if (progress) progress.classList.add('hidden');
+  if (ttsAudioUrl) {
+    URL.revokeObjectURL(ttsAudioUrl);
+    ttsAudioUrl = null;
+  }
+  const audio = document.getElementById('tts-audio');
+  if (audio) audio.removeAttribute('src');
+}
+
+function updateTtsCharCount() {
+  const text = document.getElementById('tts-text')?.value || '';
+  const current = document.getElementById('tts-char-current');
+  const max = ttsConfig?.max_chars || 3000;
+  if (current) current.textContent = text.length;
+  const maxEl = document.getElementById('tts-char-max');
+  if (maxEl) maxEl.textContent = max;
+}
+
+async function loadTtsPanel() {
+  clearTtsUI();
+  loadTtsPreferences();
+  updateTtsCharCount();
+  try {
+    ttsConfig = await api('/tts/config');
+    const warning = document.getElementById('tts-engine-warning');
+    const generateBtn = document.getElementById('tts-generate-btn');
+    const speedEl = document.getElementById('tts-speed');
+    if (speedEl) {
+      speedEl.min = ttsConfig.min_speed;
+      speedEl.max = ttsConfig.max_speed;
+      if (!speedEl.value || Number(speedEl.value) < ttsConfig.min_speed) {
+        speedEl.value = ttsConfig.default_speed;
+        document.getElementById('tts-speed-value').textContent = Number(ttsConfig.default_speed).toFixed(2);
+      }
+    }
+    updateTtsCharCount();
+    if (!ttsConfig.enabled) {
+      warning.textContent = 'Text to audio is disabled on this server.';
+      warning.classList.remove('hidden');
+      generateBtn.disabled = true;
+    } else if (!ttsConfig.engine_ready) {
+      warning.textContent = 'TTS engine or voice models are not installed. Run the AskNexa bundle download script on a Linux machine, then reinstall.';
+      warning.classList.remove('hidden');
+      generateBtn.disabled = true;
+    } else {
+      warning.classList.add('hidden');
+      generateBtn.disabled = false;
+    }
+  } catch (e) {
+    setMsg('tts-error', isAdmin() ? e.message : 'Failed to load text-to-audio settings');
+  }
+}
+
+async function generateTts() {
+  if (ttsGenerating) return;
+  const text = document.getElementById('tts-text').value;
+  const accent = document.getElementById('tts-accent').value;
+  const gender = document.getElementById('tts-gender').value;
+  const speed = Number(document.getElementById('tts-speed').value);
+  const voiceId = voiceIdFromPrefs(accent, gender);
+
+  setMsg('tts-error', '');
+  setMsg('tts-success', '');
+  document.getElementById('tts-result').classList.add('hidden');
+  saveTtsPreferences();
+
+  if (!text.trim()) {
+    setMsg('tts-error', 'Please enter some text.');
+    return;
+  }
+
+  ttsGenerating = true;
+  document.getElementById('tts-generate-btn').disabled = true;
+  showProgress('tts-progress', 5, 'Starting speech generation...', true);
+
+  try {
+    const res = await api('/tts/synthesize', {
+      method: 'POST',
+      body: JSON.stringify({ text, voice_id: voiceId, speed }),
+    });
+    const result = await trackProgress(res.operation_id, 'tts-progress');
+    if (!result?.success) {
+      throw new Error(result?.error || 'Speech generation failed');
+    }
+
+    const downloadPath = res.download_url.startsWith('/api/')
+      ? res.download_url
+      : `${API}${res.download_url}`;
+    const audioRes = await fetch(downloadPath, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!audioRes.ok) throw new Error('Failed to fetch generated audio');
+
+    const blob = await audioRes.blob();
+    if (ttsAudioUrl) URL.revokeObjectURL(ttsAudioUrl);
+    ttsAudioUrl = URL.createObjectURL(blob);
+
+    const audio = document.getElementById('tts-audio');
+    audio.src = ttsAudioUrl;
+    const downloadLink = document.getElementById('tts-download-link');
+    downloadLink.href = ttsAudioUrl;
+    downloadLink.download = 'speech.wav';
+
+    document.getElementById('tts-result').classList.remove('hidden');
+    setMsg('tts-success', 'Audio generated successfully. Preview below or download the WAV file.');
+    showProgress('tts-progress', 100, 'Complete', true);
+  } catch (e) {
+    setMsg('tts-error', isAdmin() ? e.message : 'Speech generation failed');
+    document.getElementById('tts-progress').classList.add('hidden');
+  } finally {
+    ttsGenerating = false;
+    const generateBtn = document.getElementById('tts-generate-btn');
+    generateBtn.disabled = !(ttsConfig?.enabled && ttsConfig?.engine_ready);
+  }
+}
+
 async function loadAdmin() {
   if (!isAdmin()) return;
   const [users, models, health] = await Promise.all([api('/admin/users'), api('/admin/models'), api('/admin/health')]);
   document.getElementById('health-info').innerHTML =
     `<p>Version: ${health.asknexa_version}</p>
      <p>Ollama: ${health.ollama_reachable ? 'OK' : 'Not reachable'}</p>
+     <p>Text to Audio: ${health.tts_engine_ready ? 'OK' : 'Not ready'}</p>
      <p>Indexed chunks: ${health.indexed_chunks ?? 0}</p>`;
   const sel = document.getElementById('model-select');
   sel.innerHTML = models.available_models.map(m => `<option value="${m}" ${m === models.active_llm_model ? 'selected' : ''}>${m}</option>`).join('');
@@ -271,6 +428,14 @@ document.getElementById('add-user-form')?.addEventListener('submit', async (e) =
   } catch (ex) { document.getElementById('admin-error').textContent = ex.message; }
 });
 document.querySelectorAll('.nav button').forEach(b => b.onclick = () => showPanel(b.dataset.panel));
+document.getElementById('tts-generate-btn')?.addEventListener('click', generateTts);
+document.getElementById('tts-text')?.addEventListener('input', updateTtsCharCount);
+document.getElementById('tts-speed')?.addEventListener('input', (e) => {
+  document.getElementById('tts-speed-value').textContent = Number(e.target.value).toFixed(2);
+});
+document.getElementById('tts-accent')?.addEventListener('change', saveTtsPreferences);
+document.getElementById('tts-gender')?.addEventListener('change', saveTtsPreferences);
+document.getElementById('tts-speed')?.addEventListener('change', saveTtsPreferences);
 
 if (token && user) {
   api('/auth/me').then(() => user.must_change_password

@@ -118,11 +118,13 @@ async def system_health(
     """Check AskNexa system health (admin only, shows detailed status)."""
     ollama_ok = await ollama_service.health_check()
     from app.services.vector_store import get_indexed_chunk_count
+    from app.core.tts import tts_engine_ready
 
     return {
         "asknexa_version": settings.app_version,
         "ollama_reachable": ollama_ok,
         "ollama_url": settings.ollama_base_url,
         "default_model": settings.default_llm_model,
+        "tts_engine_ready": tts_engine_ready(),
         "indexed_chunks": get_indexed_chunk_count(admin.id),
     }

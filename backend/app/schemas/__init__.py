@@ -118,3 +118,34 @@ class ProgressEvent(BaseModel):
     done: bool = False
     success: Optional[bool] = None
     error: Optional[str] = None
+
+
+class TtsVoiceResponse(BaseModel):
+    id: str
+    label: str
+    locale: str
+    gender: str
+    available: bool
+
+
+class TtsConfigResponse(BaseModel):
+    enabled: bool
+    engine_ready: bool
+    max_chars: int
+    min_speed: float
+    max_speed: float
+    default_speed: float
+    default_voice_id: str
+    output_format: str
+
+
+class TtsSynthesizeRequest(BaseModel):
+    text: str = Field(min_length=1)
+    voice_id: str
+    speed: float = 1.0
+
+
+class TtsSynthesizeResponse(BaseModel):
+    job_id: str
+    operation_id: str
+    download_url: str

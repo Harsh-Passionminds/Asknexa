@@ -46,7 +46,7 @@ PIP="$VENV_DIR/bin/pip"
 # --- Step 1: Download Python packages for offline Linux install ---
 if [ "$SKIP_PACKAGES" = true ]; then
     echo ""
-    echo "[1/5] Skipping Python package download (--skip-packages)"
+    echo "[1/6] Skipping Python package download (--skip-packages)"
     if [ ! -d "$PACKAGES_DIR" ] || [ -z "$(ls -A "$PACKAGES_DIR" 2>/dev/null)" ]; then
         echo "ERROR: No packages in $PACKAGES_DIR. Run download_bundle_docker.sh first."
         exit 1
@@ -54,7 +54,7 @@ if [ "$SKIP_PACKAGES" = true ]; then
     echo "  Using existing packages in $PACKAGES_DIR"
 else
 echo ""
-echo "[1/5] Downloading Linux Python packages for offline installation..."
+echo "[1/6] Downloading Linux Python packages for offline installation..."
 echo "  Target: manylinux x86_64, Python ${ASKNEXA_TARGET_PYTHON}"
 echo "  (Set ASKNEXA_TARGET_PYTHON if your target server uses a different version)"
 
@@ -118,12 +118,12 @@ fi
 
 # --- Step 2: Install sentence-transformers for embedding model download ---
 echo ""
-echo "[2/5] Installing AskNexa bundle tools (sentence-transformers)..."
+echo "[2/6] Installing AskNexa bundle tools (sentence-transformers)..."
 "$PIP" install --quiet sentence-transformers
 
 # --- Step 3: Download embedding model ---
 echo ""
-echo "[3/5] Downloading AskNexa embedding model (all-MiniLM-L6-v2)..."
+echo "[3/6] Downloading AskNexa embedding model (all-MiniLM-L6-v2)..."
 "$PYTHON" -c "
 from sentence_transformers import SentenceTransformer
 from pathlib import Path
@@ -135,7 +135,7 @@ print(f'Embedding model saved to: {model_path}')
 
 # --- Step 4: Download Ollama LLM models ---
 echo ""
-echo "[4/5] Downloading Ollama LLM models for AskNexa..."
+echo "[4/6] Downloading Ollama LLM models for AskNexa..."
 echo "Ensure Ollama is installed on this machine: https://ollama.com"
 
 OLLAMA_MODELS=("llama3.2:3b" "phi3:mini")
@@ -159,9 +159,74 @@ else
     echo "  WARNING: Ollama not found. Install Ollama and re-run this step."
 fi
 
-# --- Step 5: Build frontend ---
+# --- Step 5: Download Piper TTS engine and voices ---
 echo ""
-echo "[5/5] Building AskNexa frontend..."
+echo "[5/6] Downloading AskNexa text-to-audio assets (Piper TTS)..."
+TTS_MODELS_DIR="$MODELS_DIR/tts"
+PIPER_DIR="$MODELS_DIR/piper"
+mkdir -p "$TTS_MODELS_DIR"
+
+PIPER_RELEASE="https://github.com/rhasspy/piper/releases/download/v1.2.0/piper_amd64.tar.gz"
+PIPER_VOICES_BASE="https://huggingface.co/rhasspy/piper-voices/resolve/v1.0.0/en"
+
+download_file() {
+    local url="$1"
+    local dest="$2"
+    if [ -f "$dest" ] && [ -s "$dest" ]; then
+        echo "  Skipping $(basename "$dest") (already exists)"
+        return 0
+    fi
+    echo "  Downloading $(basename "$dest")..."
+    if command -v curl &>/dev/null; then
+        curl -fsSL "$url" -o "$dest"
+    elif command -v wget &>/dev/null; then
+        wget -q -O "$dest" "$url"
+    else
+        echo "ERROR: curl or wget required to download TTS assets."
+        exit 1
+    fi
+}
+
+PIPER_TAR="/tmp/asknexa-piper_amd64.tar.gz"
+download_file "$PIPER_RELEASE" "$PIPER_TAR"
+rm -rf "$PIPER_DIR"
+tar -xzf "$PIPER_TAR" -C "$MODELS_DIR"
+if [ -f "$PIPER_DIR/piper" ]; then
+    chmod +x "$PIPER_DIR/piper"
+    echo "  Piper binary: $PIPER_DIR/piper"
+else
+    echo "  WARNING: Piper binary not found at $PIPER_DIR/piper after extract."
+fi
+
+declare -a VOICE_STEMS=(
+    "en_US-lessac-medium"
+    "en_US-amy-medium"
+    "en_GB-northern_english_male-medium"
+    "en_GB-alba-medium"
+)
+declare -a VOICE_PATHS=(
+    "en_US/lessac/medium"
+    "en_US/amy/medium"
+    "en_GB/northern_english_male/medium"
+    "en_GB/alba/medium"
+)
+
+for i in "${!VOICE_STEMS[@]}"; do
+    stem="${VOICE_STEMS[$i]}"
+    voice_path="${VOICE_PATHS[$i]}"
+    download_file \
+        "${PIPER_VOICES_BASE}/${voice_path}/${stem}.onnx" \
+        "$TTS_MODELS_DIR/${stem}.onnx"
+    download_file \
+        "${PIPER_VOICES_BASE}/${voice_path}/${stem}.onnx.json" \
+        "$TTS_MODELS_DIR/${stem}.onnx.json"
+done
+
+echo "  TTS models saved to: $TTS_MODELS_DIR"
+
+# --- Step 6: Build frontend ---
+echo ""
+echo "[6/6] Building AskNexa frontend..."
 if command -v npm &>/dev/null; then
     cd "$PROJECT_ROOT/frontend"
     npm install
@@ -175,7 +240,7 @@ fi
 cat > "$BUNDLE_DIR/manifest.json" << EOF
 {
   "app": "AskNexa",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "created": "$(date -u +%Y-%m-%dT%H:%M:%SZ)",
   "target_python": "${ASKNEXA_TARGET_PYTHON}",
   "target_platform": "manylinux_x86_64",
@@ -183,6 +248,8 @@ cat > "$BUNDLE_DIR/manifest.json" << EOF
     "python_packages": "offline-packages/",
     "embedding_model": "models/embeddings/all-MiniLM-L6-v2/",
     "ollama_models": "bundle/ollama-models/",
+    "tts_engine": "models/piper/",
+    "tts_voices": "models/tts/",
     "frontend": "frontend/dist/"
   },
   "recommended_llm_models": [

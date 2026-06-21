@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASKNEXA_", env_file=".env")
 
     app_name: str = "AskNexa"
-    app_version: str = "1.0.1"
+    app_version: str = "1.1.0"
     secret_key: str = "asknexa-change-me-in-production-use-openssl-rand"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 480
@@ -54,6 +54,20 @@ class Settings(BaseSettings):
 
     # CORS for local frontend
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"]
+
+    # Text-to-speech (Piper, offline CPU)
+    tts_enabled: bool = True
+    tts_dir: Path = INSTALL_ROOT / "data" / "tts"
+    tts_models_dir: Path = INSTALL_ROOT / "models" / "tts"
+    tts_piper_binary: Path = INSTALL_ROOT / "models" / "piper" / "piper"
+    tts_max_chars: int = 3000
+    tts_min_speed: float = 0.75
+    tts_max_speed: float = 1.25
+    tts_default_speed: float = 1.0
+    tts_default_voice_id: str = "en_us_female"
+    tts_output_format: str = "wav"
+    tts_timeout_seconds: int = 600
+    tts_job_ttl_hours: int = 24
 
 
 @lru_cache

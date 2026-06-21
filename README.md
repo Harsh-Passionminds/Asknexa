@@ -2,7 +2,7 @@
 
 **AskNexa** is a fully offline RAG-based AI chatbot for document processing and marketing content generation. It runs on CPU-only Linux servers without a GPU, using local Ollama models and sentence-transformer embeddings.
 
-**Version:** 1.0.1
+**Version:** 1.1.0
 
 ## Features
 
@@ -17,6 +17,7 @@
 - **Progress tracking** — progress bars and success messages for upload and chat operations
 - **Admin error visibility** — admins see detailed errors; regular users see success/failure only
 - **Bundled static UI** — works without Node.js on the target server (`backend/static/`)
+- **Text to Audio** — standalone offline speech synthesis (American/British English, male/female voices, downloadable WAV)
 
 ## Architecture
 
@@ -48,6 +49,7 @@ AskNexa/
 | Vector Store | ChromaDB | Document embeddings for RAG |
 | Embeddings | all-MiniLM-L6-v2 | CPU-friendly sentence embeddings |
 | LLM | Ollama (llama3.2:3b) | Local CPU inference |
+| Text-to-speech | Piper (ONNX) | Offline CPU speech synthesis |
 | Auth | JWT + bcrypt | User authentication |
 
 ### Recommended CPU Models (No GPU)
@@ -211,6 +213,16 @@ sudo journalctl -u asknexa -f
 2. Upload PDF, DOCX, TXT, XLSX, or CSV
 3. Wait for the progress bar and green **"indexed successfully"** message
 4. Document list shows status and chunk count
+
+### Text to Audio
+
+1. Open **Text to Audio** in the sidebar (separate from chat)
+2. Enter or paste text (up to 3,000 characters)
+3. Choose **Accent** (American or British), **Voice** (male/female), and **Speed**
+4. Click **Generate Audio** and wait for the progress bar
+5. Preview in the browser or **Download WAV**
+
+Voice preferences are saved in your browser. Requires Piper TTS assets from the offline bundle (`models/piper/` and `models/tts/`).
 
 ### Chat with Documents (RAG)
 

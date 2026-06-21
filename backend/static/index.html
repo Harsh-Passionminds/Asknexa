@@ -42,6 +42,7 @@
       <div class="nav">
         <button data-panel="chat" class="active">Chat</button>
         <button data-panel="documents">Documents</button>
+        <button data-panel="tts">Text to Audio</button>
         <button data-panel="admin" id="admin-nav" class="hidden">Admin</button>
       </div>
       <button id="new-chat-btn" class="btn-primary" style="margin:0.5rem;font-size:0.8rem">+ New Chat</button>
@@ -78,6 +79,51 @@
         <div id="doc-error" class="error"></div>
         <div id="doc-success" class="success"></div>
         <div id="doc-list" style="margin-top:1rem"></div>
+        </div>
+      </div>
+      <div id="panel-tts" class="panel">
+        <div class="panel-scroll tts-panel">
+          <h2 style="margin-bottom:0.5rem">Text to Audio</h2>
+          <p class="tts-intro">Convert any text to downloadable speech. This feature is independent of chat.</p>
+          <div id="tts-engine-warning" class="tts-warning hidden"></div>
+          <div class="form-group">
+            <label for="tts-text">Text</label>
+            <textarea id="tts-text" rows="10" placeholder="Enter the text you want to convert to speech..."></textarea>
+            <div class="tts-char-count"><span id="tts-char-current">0</span> / <span id="tts-char-max">3000</span> characters</div>
+          </div>
+          <div class="tts-controls">
+            <div class="form-group">
+              <label for="tts-accent">Accent</label>
+              <select id="tts-accent">
+                <option value="en-US">American English</option>
+                <option value="en-GB">British English</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="tts-gender">Voice</label>
+              <select id="tts-gender">
+                <option value="female">Female</option>
+                <option value="male">Male</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="tts-speed">Speed: <span id="tts-speed-value">1.0</span>x</label>
+              <input type="range" id="tts-speed" min="0.75" max="1.25" step="0.05" value="1.0" />
+            </div>
+          </div>
+          <div class="tts-actions">
+            <button id="tts-generate-btn" class="btn-primary">Generate Audio</button>
+          </div>
+          <div id="tts-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
+          <div id="tts-error" class="error"></div>
+          <div id="tts-success" class="success"></div>
+          <div id="tts-result" class="tts-result hidden">
+            <h3 style="margin-bottom:0.75rem">Preview</h3>
+            <audio id="tts-audio" controls></audio>
+            <div class="tts-download-row">
+              <a id="tts-download-link" class="btn-secondary" href="#" download="speech.wav">Download WAV</a>
+            </div>
+          </div>
         </div>
       </div>
       <div id="panel-admin" class="panel">

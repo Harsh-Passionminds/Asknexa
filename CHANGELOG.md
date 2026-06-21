@@ -5,6 +5,18 @@ All notable changes to AskNexa are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.0] - 2026-06-20
+
+### Added
+
+- **Text to Audio** — standalone feature (not tied to chat) for converting user text to downloadable WAV speech
+- American and British English voices (male and female) via offline Piper TTS
+- UI panel with accent, voice gender, and speed controls; preferences saved in browser local storage
+- Background synthesis with progress polling and in-browser preview + download
+- API routes: `GET /api/tts/config`, `GET /api/tts/voices`, `POST /api/tts/synthesize`, `GET /api/tts/{job_id}/download`
+- Bundle script downloads Piper binary and four voice models for offline Linux deployment
+- Admin health check reports TTS engine readiness
+
 ## [1.0.1] - 2026-06-20
 
 ### Fixed

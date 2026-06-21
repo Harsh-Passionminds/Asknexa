@@ -14,7 +14,7 @@ SERVICE_FILE="/etc/systemd/system/asknexa.service"
 
 echo "========================================="
 echo " AskNexa Offline Installation"
-echo " Version 1.0.0"
+echo " Version 1.1.0"
 echo "========================================="
 
 # --- Check prerequisites ---
@@ -46,6 +46,7 @@ echo ""
 echo "[2/7] Creating AskNexa data directories..."
 mkdir -p "$INSTALL_DIR/data/uploads"
 mkdir -p "$INSTALL_DIR/data/chroma"
+mkdir -p "$INSTALL_DIR/data/tts"
 mkdir -p "$INSTALL_DIR/logs"
 
 # --- Setup Python virtual environment ---
@@ -190,6 +191,22 @@ if [ -f "$STATIC_PATH" ] || [ -f "$INSTALL_DIR/frontend/dist/index.html" ]; then
     echo "  AskNexa UI found (backend/static or frontend/dist)"
 else
     echo "  WARNING: AskNexa UI not found. Copy backend/static/ to the server."
+fi
+
+PIPER_BIN="$INSTALL_DIR/models/piper/piper"
+TTS_MODELS="$INSTALL_DIR/models/tts"
+if [ -x "$PIPER_BIN" ]; then
+    echo "  Piper TTS engine found at: $PIPER_BIN"
+else
+    echo "  WARNING: Piper TTS not found. Re-run download_bundle.sh for text-to-audio support."
+fi
+if [ -d "$TTS_MODELS" ] && [ -n "$(ls -A "$TTS_MODELS" 2>/dev/null)" ]; then
+    echo "  TTS voice models found at: $TTS_MODELS"
+else
+    echo "  WARNING: TTS voice models missing. Re-run download_bundle.sh."
+fi
+if [ -f "$PIPER_BIN" ]; then
+    chmod +x "$PIPER_BIN"
 fi
 
 # --- Create systemd service ---

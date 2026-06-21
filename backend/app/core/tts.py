@@ -1,0 +1,140 @@
+from __future__ import annotations
+
+"""AskNexa text-to-speech voice definitions and helpers."""
+
+import json
+import re
+import uuid
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+
+from app.config import get_settings
+
+settings = get_settings()
+
+
+@dataclass(frozen=True)
+class TtsVoice:
+    """A bundled Piper voice available for synthesis."""
+
+    id: str
+    label: str
+    locale: str
+    gender: str
+    model_stem: str
+
+    @property
+    def model_path(self) -> Path:
+        return settings.tts_models_dir / f"{self.model_stem}.onnx"
+
+    @property
+    def config_path(self) -> Path:
+        return settings.tts_models_dir / f"{self.model_stem}.onnx.json"
+
+
+VOICES: dict[str, TtsVoice] = {
+    "en_us_male": TtsVoice(
+        id="en_us_male",
+        label="American English — Male",
+        locale="en-US",
+        gender="male",
+        model_stem="en_US-lessac-medium",
+    ),
+    "en_us_female": TtsVoice(
+        id="en_us_female",
+        label="American English — Female",
+        locale="en-US",
+        gender="female",
+        model_stem="en_US-amy-medium",
+    ),
+    "en_gb_male": TtsVoice(
+        id="en_gb_male",
+        label="British English — Male",
+        locale="en-GB",
+        gender="male",
+        model_stem="en_GB-northern_english_male-medium",
+    ),
+    "en_gb_female": TtsVoice(
+        id="en_gb_female",
+        label="British English — Female",
+        locale="en-GB",
+        gender="female",
+        model_stem="en_GB-alba-medium",
+    ),
+}
+
+
+def get_voice(voice_id: str) -> TtsVoice | None:
+    return VOICES.get(voice_id)
+
+
+def normalize_text(text: str) -> str:
+    """Prepare user text for speech synthesis."""
+    cleaned = text.replace("\r\n", "\n").replace("\r", "\n")
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", cleaned)
+    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned)
+    cleaned = re.sub(r"[ \t]+", " ", cleaned)
+    return cleaned.strip()
+
+
+def user_tts_dir(user_id: int) -> Path:
+    return settings.tts_dir / f"user_{user_id}"
+
+
+def create_job_id() -> str:
+    return str(uuid.uuid4())
+
+
+def job_dir(user_id: int, job_id: str) -> Path:
+    return user_tts_dir(user_id) / job_id
+
+
+def job_meta_path(user_id: int, job_id: str) -> Path:
+    return job_dir(user_id, job_id) / "meta.json"
+
+
+def job_audio_path(user_id: int, job_id: str) -> Path:
+    return job_dir(user_id, job_id) / "speech.wav"
+
+
+def write_job_meta(
+    user_id: int,
+    job_id: str,
+    *,
+    voice_id: str,
+    text_length: int,
+    speed: float,
+) -> None:
+    directory = job_dir(user_id, job_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "job_id": job_id,
+        "user_id": user_id,
+        "voice_id": voice_id,
+        "text_length": text_length,
+        "speed": speed,
+        "filename": "speech.wav",
+        "created_at": datetime.now(timezone.utc).isoformat(),
+    }
+    job_meta_path(user_id, job_id).write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+
+def read_job_meta(user_id: int, job_id: str) -> dict | None:
+    path = job_meta_path(user_id, job_id)
+    if not path.is_file():
+        return None
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def piper_is_available() -> bool:
+    binary = settings.tts_piper_binary
+    return binary.is_file() and binary.stat().st_mode & 0o111
+
+
+def voice_models_available() -> bool:
+    return all(voice.model_path.is_file() and voice.config_path.is_file() for voice in VOICES.values())
+
+
+def tts_engine_ready() -> bool:
+    return settings.tts_enabled and piper_is_available() and voice_models_available()
