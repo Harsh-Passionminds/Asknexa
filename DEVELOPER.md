@@ -1,6 +1,6 @@
 # AskNexa Developer Guide
 
-This document helps developers customize, extend, and deploy **AskNexa** (v1.0.1). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
+This document helps developers customize, extend, and deploy **AskNexa** (v1.1.0). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
 
 ---
 
@@ -9,13 +9,14 @@ This document helps developers customize, extend, and deploy **AskNexa** (v1.0.1
 1. [Project Structure](#project-structure)
 2. [User Isolation](#user-isolation)
 3. [Installation for Developers](#installation-for-developers)
-4. [Customizing the UI](#customizing-the-ui)
-5. [Customizing the Backend](#customizing-the-backend)
-6. [API Overview](#api-overview)
-7. [RAG Pipeline](#rag-pipeline)
-8. [Adding Features](#adding-features)
-9. [Deployment Checklist](#deployment-checklist)
-10. [Troubleshooting for Developers](#troubleshooting-for-developers)
+4. [Frontend development on Windows](#frontend-development-on-windows)
+5. [Customizing the UI](#customizing-the-ui)
+6. [Customizing the Backend](#customizing-the-backend)
+7. [API Overview](#api-overview)
+8. [RAG Pipeline](#rag-pipeline)
+9. [Adding Features](#adding-features)
+10. [Deployment Checklist](#deployment-checklist)
+11. [Troubleshooting for Developers](#troubleshooting-for-developers)
 
 ---
 
@@ -205,6 +206,159 @@ scp -r backend/static backend/app user@target:/opt/AskNexa/backend/
 sudo systemctl restart asknexa
 # Hard-refresh browser: Ctrl+Shift+R
 ```
+
+See [Frontend development on Windows](#frontend-development-on-windows) for a Windows-only UI workflow when AskNexa is already running on the target.
+
+---
+
+## Frontend development on Windows
+
+Use this workflow when:
+
+- AskNexa is **already installed and running** on the target Linux server
+- The developer works on a **Windows machine**
+- Changes are **frontend only** (no bundle rebuild, no backend redeploy)
+
+Replace `/opt/AskNexa` and `TARGET_IP` with your install path and server address.
+
+### Step 0 — Confirm which UI the target serves
+
+SSH into the target and check which directory is active (see [serving priority](#customizing-the-ui)):
+
+```bash
+cd /opt/AskNexa
+
+# If this exists, the server uses the React build (not backend/static)
+ls frontend/dist/index.html
+
+# Bundled static UI (typical for offline production installs)
+ls backend/static/index.html
+```
+
+| Active on target | Edit on Windows | Copy to target |
+|------------------|-----------------|----------------|
+| `backend/static/` only | `backend/static/*` | `/opt/AskNexa/backend/static/` |
+| `frontend/dist/` exists | `frontend/src/*` → build | `/opt/AskNexa/frontend/dist/` |
+
+If you copy to `backend/static/` but the server is serving `frontend/dist/`, your changes will not appear.
+
+### Path A — Static UI (no Node.js on Windows)
+
+Best when the target uses `backend/static/` (default for bundled offline installs).
+
+**1. Get the code on Windows**
+
+```powershell
+git clone <repo-url> AskNexa
+cd AskNexa
+```
+
+Or work with only these files:
+
+```
+backend/static/index.html
+backend/static/app.js
+backend/static/style.css
+```
+
+**2. Edit locally**
+
+Change files under `backend/static/`. API calls use `/api/...` relative to the server — no URL changes needed when accessing `http://TARGET_IP:8080`.
+
+**3. Copy changed files to the target**
+
+Using **scp** (Windows OpenSSH):
+
+```powershell
+scp backend/static/index.html user@TARGET_IP:/opt/AskNexa/backend/static/
+scp backend/static/app.js      user@TARGET_IP:/opt/AskNexa/backend/static/
+scp backend/static/style.css   user@TARGET_IP:/opt/AskNexa/backend/static/
+```
+
+Or use **WinSCP** / **FileZilla**:
+
+- Local folder: `AskNexa\backend\static\`
+- Remote folder: `/opt/AskNexa/backend/static/`
+
+**4. Restart the service on the target**
+
+```bash
+sudo systemctl restart asknexa
+sudo systemctl status asknexa
+```
+
+A restart is recommended after each deploy. Static files are read from disk, but restarting confirms the service is healthy.
+
+**5. Verify in the browser**
+
+- Open `http://TARGET_IP:8080`
+- Hard refresh: **Ctrl+Shift+R**
+- Confirm your UI change is visible
+
+### Path B — React UI (Node.js required on Windows)
+
+Use only if the target serves `frontend/dist/` (or you intentionally deploy a React build).
+
+**1. Install Node.js 18+** from [nodejs.org](https://nodejs.org).
+
+**2. Edit and build on Windows**
+
+```powershell
+cd AskNexa\frontend
+npm install
+# edit files under frontend\src\
+npm run build
+```
+
+Build output: `frontend\dist\`
+
+**3. Copy `dist` to the target**
+
+```powershell
+scp -r frontend/dist/* user@TARGET_IP:/opt/AskNexa/frontend/dist/
+```
+
+Or upload the `dist` folder with WinSCP.
+
+**4. Restart and verify**
+
+```bash
+sudo systemctl restart asknexa
+```
+
+Hard refresh the browser (**Ctrl+Shift+R**).
+
+### Quick reference (Windows → running target)
+
+| Step | Action |
+|------|--------|
+| 1 | Confirm active UI on target (`frontend/dist` vs `backend/static`) |
+| 2 | Edit the matching files on Windows |
+| 3 | React only: `npm run build` |
+| 4 | Copy files to the same path on the target |
+| 5 | `sudo systemctl restart asknexa` |
+| 6 | Hard refresh browser (**Ctrl+Shift+R**) |
+
+### Notes
+
+- **No full install needed** — backend, models, and `venv` stay on the server; only UI files change.
+- **Backend API changes** require copying `backend/app/` and restarting — this workflow is UI-only.
+- **Browser cache** — always hard refresh after deploy.
+- **Git alternative** — if the target can `git pull`, commit on Windows and pull on the server instead of `scp`.
+
+### Minimal example (one static file change)
+
+```powershell
+# Windows — edit backend/static/app.js, then:
+scp backend/static/app.js user@192.168.1.50:/opt/AskNexa/backend/static/
+```
+
+```bash
+# Target
+sudo systemctl restart asknexa
+```
+
+Open `http://192.168.1.50:8080` and press **Ctrl+Shift+R**.
 
 ---
 
@@ -615,6 +769,6 @@ Response to user
 
 ## Version
 
-This guide applies to **AskNexa v1.0.1**.
+This guide applies to **AskNexa v1.1.0**.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history and [README.md](README.md) for user-facing installation instructions.
