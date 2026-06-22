@@ -17,6 +17,10 @@ and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - Bundle script downloads Piper binary and four voice models for offline Linux deployment
 - Admin health check reports TTS engine readiness
 
+### Fixed
+
+- **Document upload ChromaDB error** — `delete_document_chunks` no longer passes multiple keys in a Chroma `where` clause (`document_id` + `user_id`), which caused indexing to fail with "Expected where to have exactly one operator"
+
 ## [1.0.1] - 2026-06-20
 
 ### Fixed

@@ -76,14 +76,27 @@ def add_document_chunks(
 
 
 def delete_document_chunks(document_id: int, user_id: int | None = None) -> None:
-    """Remove all chunks for a document from AskNexa vector store."""
+    """Remove all chunks for a document from AskNexa vector store.
+
+    Uses document_id only in the ChromaDB filter — document IDs are globally
+    unique in SQLite, and ChromaDB rejects multi-key where clauses without $and.
+    """
     collection = get_chroma_collection()
-    where: dict = {"document_id": str(document_id)}
-    if user_id is not None:
-        where["user_id"] = str(user_id)
-    existing = collection.get(where=where)
-    if existing["ids"]:
-        collection.delete(ids=existing["ids"])
+    existing = collection.get(where={"document_id": str(document_id)})
+    if not existing["ids"]:
+        return
+
+    ids_to_delete = existing["ids"]
+    if user_id is not None and existing.get("metadatas"):
+        ids_to_delete = [
+            chunk_id
+            for chunk_id, meta in zip(existing["ids"], existing["metadatas"])
+            if meta and meta.get("user_id") == str(user_id)
+        ]
+        if not ids_to_delete:
+            return
+
+    collection.delete(ids=ids_to_delete)
 
 
 def _fallback_chunks(collection, user_id: int, limit: int = 5) -> list[dict]:
