@@ -24,12 +24,16 @@ class LoginRequest(BaseModel):
 
 class ChangePasswordRequest(BaseModel):
     current_password: str
-    new_password: str = Field(min_length=8)
+    new_password: str
+
+
+class AdminResetPasswordRequest(BaseModel):
+    new_password: str
 
 
 class UserCreateRequest(BaseModel):
     username: str = Field(min_length=3, max_length=64)
-    password: str = Field(min_length=8)
+    password: str
     role: UserRole = UserRole.USER
 
 

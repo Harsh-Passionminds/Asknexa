@@ -28,7 +28,8 @@
       <p>Change your password to continue</p>
       <form id="pwd-form">
         <div class="form-group"><label>Current Password</label><input id="pwd-current" type="password" required /></div>
-        <div class="form-group"><label>New Password</label><input id="pwd-new" type="password" required minlength="8" /></div>
+        <div class="form-group"><label>New Password</label><input id="pwd-new" type="password" required autocomplete="new-password" /></div>
+        <ul id="pwd-requirements" class="password-requirements"></ul>
         <div id="pwd-error" class="error"></div>
         <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Change Password</button>
       </form>
@@ -38,18 +39,20 @@
   <!-- AskNexa main app -->
   <div id="app" class="hidden">
     <aside class="sidebar">
-      <div class="sidebar-header"><h1>AskNexa</h1><small style="color:var(--muted)">Offline Document AI</small></div>
-      <div class="nav">
-        <button data-panel="chat" class="active">Chat</button>
-        <button data-panel="documents">Documents</button>
-        <button data-panel="tts">Text to Audio</button>
-        <button data-panel="admin" id="admin-nav" class="hidden">Admin</button>
+      <div class="sidebar-header">
+        <h1>AskNexa</h1>
+        <small>Offline Document AI</small>
       </div>
-      <button id="new-chat-btn" class="btn-primary" style="margin:0.5rem;font-size:0.8rem">+ New Chat</button>
+      <div class="nav">
+        <button type="button" data-panel="chat" class="active">Chat</button>
+        <button type="button" data-panel="documents">Documents</button>
+        <button type="button" data-panel="tts">Text to Audio</button>
+      </div>
+      <button type="button" id="new-chat-btn" class="btn-primary sidebar-new-chat">+ New Chat</button>
       <div id="session-list" class="sessions"></div>
       <div class="user-bar">
         <span id="username-display"></span>
-        <button id="logout-btn" class="btn-secondary" style="font-size:0.75rem;padding:0.3rem 0.6rem">Logout</button>
+        <button type="button" id="settings-btn" class="btn-secondary user-bar-btn" data-panel="settings">Settings</button>
       </div>
     </aside>
     <main class="main">
@@ -65,7 +68,7 @@
             </div>
             <div class="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="Ask AskNexa about your documents..."></textarea>
-              <button id="send-btn" class="btn-primary">Send</button>
+              <button type="button" id="send-btn" class="btn-primary">Send</button>
             </div>
           </div>
         </div>
@@ -112,7 +115,7 @@
             </div>
           </div>
           <div class="tts-actions">
-            <button id="tts-generate-btn" class="btn-primary">Generate Audio</button>
+            <button type="button" id="tts-generate-btn" class="btn-primary">Generate Audio</button>
           </div>
           <div id="tts-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
           <div id="tts-error" class="error"></div>
@@ -126,26 +129,55 @@
           </div>
         </div>
       </div>
-      <div id="panel-admin" class="panel">
+      <div id="panel-settings" class="panel">
         <div class="panel-scroll">
-        <h2 style="margin-bottom:1rem">Admin</h2>
-        <div id="health-info" style="font-size:0.85rem;margin-bottom:1rem;padding:1rem;background:var(--surface);border:1px solid var(--border);border-radius:8px"></div>
-        <h3 style="margin-bottom:0.5rem">LLM Model</h3>
-        <select id="model-select" style="max-width:300px;margin-bottom:1.5rem"></select>
-        <div id="admin-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
-        <h3 style="margin-bottom:0.5rem">Add User</h3>
-        <form id="add-user-form" style="display:flex;gap:0.5rem;flex-wrap:wrap;margin-bottom:1.5rem">
-          <input id="new-user" placeholder="Username" required style="max-width:150px" />
-          <input id="new-pass" type="password" placeholder="Password" required minlength="8" style="max-width:150px" />
-          <select id="new-role" style="max-width:100px"><option value="user">User</option><option value="admin">Admin</option></select>
-          <button type="submit" class="btn-primary">Add</button>
-        </form>
-        <div id="admin-error" class="error"></div>
-        <table><thead><tr><th>User</th><th>Role</th><th>Status</th></tr></thead><tbody id="user-table"></tbody></table>
+          <h2 style="margin-bottom:1rem">Settings</h2>
+          <div class="settings-account">
+            <p class="settings-signed-in">Signed in as <strong id="settings-username"></strong></p>
+            <button type="button" id="logout-btn" class="btn-secondary">Logout</button>
+          </div>
+          <div class="settings-section">
+            <h3>Change Password</h3>
+            <form id="change-password-form" class="settings-form">
+              <div class="form-group">
+                <label for="settings-current-pass">Current Password</label>
+                <input id="settings-current-pass" type="password" required autocomplete="current-password" />
+              </div>
+              <div class="form-group">
+                <label for="settings-new-pass">New Password</label>
+                <input id="settings-new-pass" type="password" required autocomplete="new-password" />
+              </div>
+              <div class="form-group">
+                <label for="settings-confirm-pass">Confirm New Password</label>
+                <input id="settings-confirm-pass" type="password" required autocomplete="new-password" />
+              </div>
+              <ul id="settings-password-requirements" class="password-requirements"></ul>
+              <div id="change-password-error" class="error"></div>
+              <div id="change-password-success" class="success"></div>
+              <button type="submit" class="btn-primary">Update Password</button>
+            </form>
+          </div>
+          <div id="admin-settings-section" class="hidden">
+            <div id="health-info" class="settings-health"></div>
+            <h3 style="margin-bottom:0.5rem">LLM Model</h3>
+            <select id="model-select" style="max-width:300px;margin-bottom:1.5rem"></select>
+            <div id="admin-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
+            <h3 style="margin-bottom:0.5rem">Add User</h3>
+            <form id="add-user-form" class="add-user-form">
+              <input id="new-user" placeholder="Username" required style="max-width:150px" />
+              <input id="new-pass" type="password" placeholder="Password" required style="max-width:150px" />
+              <select id="new-role" style="max-width:100px"><option value="user">User</option><option value="admin">Admin</option></select>
+              <button type="submit" class="btn-primary">Add</button>
+            </form>
+            <ul id="admin-password-requirements" class="password-requirements"></ul>
+            <div id="admin-error" class="error"></div>
+            <div id="admin-success" class="success"></div>
+            <table><thead><tr><th>User</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody id="user-table"></tbody></table>
+          </div>
         </div>
       </div>
     </main>
   </div>
-  <script src="/app.js"></script>
+  <script src="/app.js?v=1.1.4"></script>
 </body>
 </html>

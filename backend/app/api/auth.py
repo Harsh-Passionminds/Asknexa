@@ -11,6 +11,11 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core.auth import authenticate_user, create_access_token, get_current_user, hash_password, verify_password
+from app.core.password_policy import (
+    get_password_requirement_labels,
+    password_strength_error,
+    validate_password_strength,
+)
 from app.database import get_db
 from app.models.orm import User
 from app.schemas import ChangePasswordRequest, LoginRequest, TokenResponse, UserResponse
@@ -29,7 +34,7 @@ async def login(
     if not user:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="Incorrect username or password",
+            detail="Incorrect password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
@@ -52,7 +57,7 @@ async def login_json(
     """JSON-based login for AskNexa frontend."""
     user = await authenticate_user(db, request.username, request.password)
     if not user:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect username or password")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password")
 
     token = create_access_token(
         data={"sub": user.username, "uid": user.id, "role": user.role.value},
@@ -71,6 +76,12 @@ async def get_me(current_user: Annotated[User, Depends(get_current_user)]):
     return current_user
 
 
+@router.get("/password-requirements")
+async def password_requirements():
+    """Return AskNexa password strength rules for client-side validation."""
+    return {"requirements": get_password_requirement_labels()}
+
+
 @router.post("/change-password")
 async def change_password(
     request: ChangePasswordRequest,
@@ -80,6 +91,13 @@ async def change_password(
     """Change password for AskNexa user (required on first login)."""
     if not verify_password(request.current_password, current_user.hashed_password):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Current password is incorrect")
+
+    is_valid, failures = validate_password_strength(request.new_password)
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=password_strength_error(failures),
+        )
 
     current_user.hashed_password = hash_password(request.new_password)
     current_user.must_change_password = False

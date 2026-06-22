@@ -8,130 +8,269 @@ let activeSession = null;
 let ttsConfig = null;
 let ttsAudioUrl = null;
 let ttsGenerating = false;
-let isAdmin = () => user?.role === 'admin';
+let loggingOut = false;
+
+const isAdmin = () => user?.role === 'admin';
+
+function byId(id) {
+  return document.getElementById(id);
+}
+
+const PASSWORD_RULES = [
+  { label: 'At least 8 characters', test: (password) => password.length >= 8 },
+  { label: 'One uppercase letter (A-Z)', test: (password) => /[A-Z]/.test(password) },
+  { label: 'One lowercase letter (a-z)', test: (password) => /[a-z]/.test(password) },
+  { label: 'One number (0-9)', test: (password) => /[0-9]/.test(password) },
+  { label: 'One special character (e.g. !@#$%^&*)', test: (password) => /[^A-Za-z0-9]/.test(password) },
+];
+
+function validatePasswordStrength(password) {
+  const failures = PASSWORD_RULES.filter((rule) => !rule.test(password)).map((rule) => rule.label);
+  return { ok: failures.length === 0, failures };
+}
+
+function passwordStrengthMessage(failures) {
+  if (!failures.length) return 'Password does not meet requirements';
+  return `Password does not meet requirements: ${failures.join('; ')}`;
+}
+
+function validateNewPassword(newPassword, confirmPassword) {
+  if (confirmPassword !== undefined && newPassword !== confirmPassword) {
+    return { ok: false, message: 'New passwords do not match' };
+  }
+  const strength = validatePasswordStrength(newPassword);
+  if (!strength.ok) {
+    return { ok: false, message: passwordStrengthMessage(strength.failures) };
+  }
+  return { ok: true };
+}
+
+function renderPasswordRequirements(...containerIds) {
+  const markup = PASSWORD_RULES.map((rule) => `<li>${rule.label}</li>`).join('');
+  containerIds.forEach((id) => {
+    const node = byId(id);
+    if (node) node.innerHTML = markup;
+  });
+}
+
+function formatError(detail) {
+  if (!detail) return 'Request failed';
+  if (typeof detail === 'string') return detail;
+  if (Array.isArray(detail)) {
+    return detail
+      .map((item) => (typeof item === 'string' ? item : item?.msg || formatError(item)))
+      .join('; ');
+  }
+  return String(detail);
+}
 
 async function api(path, opts = {}) {
   const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...opts.headers };
   if (!(opts.body instanceof FormData)) headers['Content-Type'] = 'application/json';
   const res = await fetch(`${API}${path}`, { ...opts, headers, cache: 'no-store' });
-  if (res.status === 401) { logout(); throw new Error('Session expired'); }
+  if (res.status === 401) {
+    const err = await res.json().catch(() => ({}));
+    const serverMsg = formatError(err.detail);
+    if (token && !loggingOut) {
+      logout();
+      throw new Error('Session expired');
+    }
+    throw new Error(serverMsg || 'Incorrect password');
+  }
   if (!res.ok) {
     const err = await res.json().catch(() => ({}));
-    throw new Error(err.detail || 'Request failed');
+    throw new Error(formatError(err.detail));
   }
   return res.status === 204 ? null : res.json();
 }
 
+function userErrorMessage(error, fallback) {
+  const message = error?.message || fallback || 'Request failed';
+  if (isAdmin()) return message;
+  const safeMessages = [
+    'Incorrect password',
+    'Current password is incorrect',
+    'Password changed successfully',
+    'New passwords do not match',
+    'Password does not meet requirements',
+    'Session expired',
+  ];
+  if (
+    safeMessages.some((safe) => message.toLowerCase().includes(safe.toLowerCase())) ||
+    message.startsWith('Password does not meet requirements')
+  ) {
+    return message;
+  }
+  return fallback || 'Request failed';
+}
+
 function showProgress(id, pct, msg, keepVisible = false) {
-  const el = document.getElementById(id);
-  if (!el) return;
-  el.classList.remove('hidden');
-  el.querySelector('.progress-bar').style.width = `${pct}%`;
-  el.querySelector('.progress-msg').textContent = msg || '';
-  if (pct >= 100 && !keepVisible) setTimeout(() => el.classList.add('hidden'), 2000);
+  const root = byId(id);
+  if (!root) return;
+  const bar = root.querySelector('.progress-bar');
+  const label = root.querySelector('.progress-msg');
+  root.classList.remove('hidden');
+  if (bar) bar.style.width = `${pct}%`;
+  if (label) label.textContent = msg || '';
+  if (pct >= 100 && !keepVisible) {
+    setTimeout(() => root.classList.add('hidden'), 2000);
+  }
 }
 
 function setMsg(id, text) {
-  const el = document.getElementById(id);
-  if (el) el.textContent = text || '';
+  const node = byId(id);
+  if (node) node.textContent = text || '';
 }
 
 function showPanel(name) {
-  document.querySelectorAll('.nav button').forEach(b => b.classList.toggle('active', b.dataset.panel === name));
-  document.querySelectorAll('.panel').forEach(p => p.classList.remove('active'));
-  const panel = document.getElementById(`panel-${name}`);
+  document.querySelectorAll('.nav button').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.panel === name);
+  });
+  const settingsBtn = byId('settings-btn');
+  if (settingsBtn) settingsBtn.classList.toggle('active', name === 'settings');
+  document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'));
+  const panel = byId(`panel-${name}`);
   if (panel) panel.classList.add('active');
   if (name === 'chat') loadMessages();
   if (name === 'documents') loadDocuments();
   if (name === 'tts') loadTtsPanel();
-  if (name === 'admin') loadAdmin();
+  if (name === 'settings') loadSettings();
 }
 
 function clearDocumentsUI() {
-  const list = document.getElementById('doc-list');
+  const list = byId('doc-list');
   if (list) list.innerHTML = '<div class="empty">No documents uploaded</div>';
   setMsg('doc-error', '');
   setMsg('doc-success', '');
-  const progress = document.getElementById('doc-progress');
+  const progress = byId('doc-progress');
   if (progress) progress.classList.add('hidden');
 }
 
 function logout() {
-  token = null;
-  user = null;
-  activeSession = null;
-  localStorage.removeItem('asknexa_token');
-  localStorage.removeItem('asknexa_user');
-  document.getElementById('app').classList.add('hidden');
-  document.getElementById('login-screen').classList.remove('hidden');
-  document.getElementById('chat-messages').innerHTML = '';
-  document.getElementById('session-list').innerHTML = '';
-  clearDocumentsUI();
-  clearTtsUI();
+  if (loggingOut) return;
+  loggingOut = true;
+  try {
+    token = null;
+    user = null;
+    activeSession = null;
+    localStorage.removeItem('asknexa_token');
+    localStorage.removeItem('asknexa_user');
+    byId('app')?.classList.add('hidden');
+    byId('pwd-screen')?.classList.add('hidden');
+    byId('login-screen')?.classList.remove('hidden');
+    byId('settings-btn')?.classList.remove('active');
+    const chatMessages = byId('chat-messages');
+    if (chatMessages) chatMessages.innerHTML = '';
+    const sessionList = byId('session-list');
+    if (sessionList) sessionList.innerHTML = '';
+    clearDocumentsUI();
+    clearTtsUI();
+  } finally {
+    loggingOut = false;
+  }
 }
 
 async function initApp() {
   activeSession = null;
   clearDocumentsUI();
-  document.getElementById('login-screen').classList.add('hidden');
-  document.getElementById('app').classList.remove('hidden');
-  document.getElementById('username-display').textContent = user.username;
-  document.getElementById('admin-nav').classList.toggle('hidden', !isAdmin());
-  document.getElementById('chat-messages').innerHTML =
-    '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>';
-  await loadSessions();
+  byId('login-screen')?.classList.add('hidden');
+  byId('pwd-screen')?.classList.add('hidden');
+  byId('app')?.classList.remove('hidden');
+
+  const usernameEl = byId('username-display');
+  if (usernameEl && user) usernameEl.textContent = user.username;
+
+  const settingsUsername = byId('settings-username');
+  if (settingsUsername && user) settingsUsername.textContent = user.username;
+
+  const chatMessages = byId('chat-messages');
+  if (chatMessages) {
+    chatMessages.innerHTML =
+      '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>';
+  }
+
+  try {
+    await loadSessions();
+  } catch (e) {
+    const list = byId('session-list');
+    if (list) list.innerHTML = '<div class="empty">Could not load sessions</div>';
+    setMsg('chat-error', userErrorMessage(e, 'Could not load chat sessions'));
+  }
+
   showPanel('chat');
 }
 
 async function loadSessions() {
   const sessions = await api('/chat/sessions');
-  const list = document.getElementById('session-list');
-  list.innerHTML = sessions.map(s =>
+  const list = byId('session-list');
+  if (!list) return;
+
+  if (!sessions.length) {
+    list.innerHTML = '<div class="empty">No sessions yet</div>';
+    return;
+  }
+
+  list.innerHTML = sessions.map((s) =>
     `<div class="session-item ${s.id === activeSession ? 'active' : ''}" data-id="${s.id}">${esc(s.title)}</div>`
-  ).join('') || '<div class="empty">No sessions yet</div>';
-  list.querySelectorAll('.session-item[data-id]').forEach(el => {
-    el.onclick = () => { activeSession = +el.dataset.id; loadMessages(); loadSessions(); showPanel('chat'); };
+  ).join('');
+
+  list.querySelectorAll('.session-item[data-id]').forEach((item) => {
+    item.onclick = () => {
+      activeSession = Number(item.dataset.id);
+      loadMessages();
+      loadSessions();
+      showPanel('chat');
+    };
   });
 }
 
 async function loadMessages() {
-  const box = document.getElementById('chat-messages');
-  if (!activeSession) { box.innerHTML = '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>'; return; }
+  const box = byId('chat-messages');
+  if (!box) return;
+  if (!activeSession) {
+    box.innerHTML = '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>';
+    return;
+  }
   const msgs = await api(`/chat/sessions/${activeSession}`);
-  box.innerHTML = msgs.map(m => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('');
+  box.innerHTML = msgs.map((m) => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('');
   box.scrollTop = box.scrollHeight;
 }
 
 async function sendChat() {
-  const input = document.getElementById('chat-input');
-  const msg = input.value.trim();
+  const input = byId('chat-input');
+  const msg = input?.value.trim();
   if (!msg) return;
   input.value = '';
-  const useRag = document.getElementById('use-rag').checked;
+  const useRag = byId('use-rag')?.checked ?? true;
   setMsg('chat-error', '');
   showProgress('chat-progress', 30, useRag ? 'Searching documents and generating response...' : 'Generating response...');
   try {
-    const res = await api('/chat/send', { method: 'POST', body: JSON.stringify({ message: msg, session_id: activeSession, use_rag: useRag }) });
+    const res = await api('/chat/send', {
+      method: 'POST',
+      body: JSON.stringify({ message: msg, session_id: activeSession, use_rag: useRag }),
+    });
     activeSession = res.session_id;
     await loadSessions();
     await loadMessages();
     showProgress('chat-progress', 100, 'Done');
   } catch (e) {
-    document.getElementById('chat-error').textContent = isAdmin() ? e.message : 'Failed to get response';
+    setMsg('chat-error', userErrorMessage(e, 'Failed to get response'));
     showProgress('chat-progress', 0, '');
   }
 }
 
 async function loadDocuments() {
   if (!user) return;
+  const list = byId('doc-list');
+  if (!list) return;
   const docs = (await api('/documents/')).filter((d) => d.uploaded_by === user.id);
-  document.getElementById('doc-list').innerHTML = docs.length ? docs.map(d =>
+  list.innerHTML = docs.length ? docs.map((d) =>
     `<div class="doc-item">
       <span>${esc(d.original_name)}
         <span class="badge ${d.status}">${d.status}</span>
         ${d.chunk_count > 0 ? `<span style="color:var(--muted);font-size:0.75rem"> (${d.chunk_count} chunks)</span>` : ''}
       </span>
-      <button class="btn-secondary" onclick="deleteDoc(${d.id})">Delete</button>
+      <button type="button" class="btn-secondary" onclick="deleteDoc(${d.id})">Delete</button>
     </div>`
   ).join('') : '<div class="empty">No documents uploaded</div>';
 }
@@ -150,7 +289,7 @@ async function uploadDoc(file) {
       body: form,
       cache: 'no-store',
     });
-    if (!res.ok) throw new Error((await res.json()).detail || 'Upload failed');
+    if (!res.ok) throw new Error(formatError((await res.json()).detail) || 'Upload failed');
     const { operation_id } = await res.json();
 
     const result = await trackProgress(operation_id, 'doc-progress');
@@ -164,8 +303,8 @@ async function uploadDoc(file) {
       setMsg('doc-error', errText);
     }
   } catch (e) {
-    setMsg('doc-error', isAdmin() ? e.message : 'Upload failed');
-    document.getElementById('doc-progress').classList.add('hidden');
+    setMsg('doc-error', userErrorMessage(e, 'Upload failed'));
+    byId('doc-progress')?.classList.add('hidden');
   }
 }
 
@@ -176,14 +315,13 @@ async function deleteDoc(id) {
     showProgress('doc-progress', 100, 'Deleted');
     await loadDocuments();
   } catch (e) {
-    document.getElementById('doc-error').textContent = isAdmin() ? e.message : 'Delete failed';
+    setMsg('doc-error', userErrorMessage(e, 'Delete failed'));
   }
 }
 
 async function trackProgress(opId, elId) {
-  // Poll progress — reliable across browsers (SSE parsing can fail)
   for (let i = 0; i < 600; i++) {
-    await new Promise(r => setTimeout(r, 500));
+    await new Promise((r) => setTimeout(r, 500));
     try {
       const data = await api(`/progress/${opId}/status`);
       showProgress(elId, data.progress, data.message, !data.done);
@@ -205,45 +343,45 @@ function voiceIdFromPrefs(accent, gender) {
 
 function loadTtsPreferences() {
   const prefs = JSON.parse(localStorage.getItem('asknexa_tts_prefs') || '{}');
-  const accentEl = document.getElementById('tts-accent');
-  const genderEl = document.getElementById('tts-gender');
-  const speedEl = document.getElementById('tts-speed');
+  const accentEl = byId('tts-accent');
+  const genderEl = byId('tts-gender');
+  const speedEl = byId('tts-speed');
   if (prefs.accent && accentEl) accentEl.value = prefs.accent;
   if (prefs.gender && genderEl) genderEl.value = prefs.gender;
   if (prefs.speed && speedEl) {
     speedEl.value = prefs.speed;
-    document.getElementById('tts-speed-value').textContent = Number(prefs.speed).toFixed(2);
+    const speedValue = byId('tts-speed-value');
+    if (speedValue) speedValue.textContent = Number(prefs.speed).toFixed(2);
   }
 }
 
 function saveTtsPreferences() {
   localStorage.setItem('asknexa_tts_prefs', JSON.stringify({
-    accent: document.getElementById('tts-accent').value,
-    gender: document.getElementById('tts-gender').value,
-    speed: document.getElementById('tts-speed').value,
+    accent: byId('tts-accent')?.value,
+    gender: byId('tts-gender')?.value,
+    speed: byId('tts-speed')?.value,
   }));
 }
 
 function clearTtsUI() {
   setMsg('tts-error', '');
   setMsg('tts-success', '');
-  document.getElementById('tts-result')?.classList.add('hidden');
-  const progress = document.getElementById('tts-progress');
-  if (progress) progress.classList.add('hidden');
+  byId('tts-result')?.classList.add('hidden');
+  byId('tts-progress')?.classList.add('hidden');
   if (ttsAudioUrl) {
     URL.revokeObjectURL(ttsAudioUrl);
     ttsAudioUrl = null;
   }
-  const audio = document.getElementById('tts-audio');
+  const audio = byId('tts-audio');
   if (audio) audio.removeAttribute('src');
 }
 
 function updateTtsCharCount() {
-  const text = document.getElementById('tts-text')?.value || '';
-  const current = document.getElementById('tts-char-current');
+  const text = byId('tts-text')?.value || '';
+  const current = byId('tts-char-current');
   const max = ttsConfig?.max_chars || 3000;
   if (current) current.textContent = text.length;
-  const maxEl = document.getElementById('tts-char-max');
+  const maxEl = byId('tts-char-max');
   if (maxEl) maxEl.textContent = max;
 }
 
@@ -253,46 +391,51 @@ async function loadTtsPanel() {
   updateTtsCharCount();
   try {
     ttsConfig = await api('/tts/config');
-    const warning = document.getElementById('tts-engine-warning');
-    const generateBtn = document.getElementById('tts-generate-btn');
-    const speedEl = document.getElementById('tts-speed');
+    const warning = byId('tts-engine-warning');
+    const generateBtn = byId('tts-generate-btn');
+    const speedEl = byId('tts-speed');
     if (speedEl) {
       speedEl.min = ttsConfig.min_speed;
       speedEl.max = ttsConfig.max_speed;
       if (!speedEl.value || Number(speedEl.value) < ttsConfig.min_speed) {
         speedEl.value = ttsConfig.default_speed;
-        document.getElementById('tts-speed-value').textContent = Number(ttsConfig.default_speed).toFixed(2);
+        const speedValue = byId('tts-speed-value');
+        if (speedValue) speedValue.textContent = Number(ttsConfig.default_speed).toFixed(2);
       }
     }
     updateTtsCharCount();
     if (!ttsConfig.enabled) {
-      warning.textContent = 'Text to audio is disabled on this server.';
-      warning.classList.remove('hidden');
-      generateBtn.disabled = true;
+      if (warning) {
+        warning.textContent = 'Text to audio is disabled on this server.';
+        warning.classList.remove('hidden');
+      }
+      if (generateBtn) generateBtn.disabled = true;
     } else if (!ttsConfig.engine_ready) {
-      warning.textContent = 'TTS engine or voice models are not installed. Run the AskNexa bundle download script on a Linux machine, then reinstall.';
-      warning.classList.remove('hidden');
-      generateBtn.disabled = true;
+      if (warning) {
+        warning.textContent = 'TTS engine or voice models are not installed. Run the AskNexa bundle download script on a Linux machine, then reinstall.';
+        warning.classList.remove('hidden');
+      }
+      if (generateBtn) generateBtn.disabled = true;
     } else {
-      warning.classList.add('hidden');
-      generateBtn.disabled = false;
+      warning?.classList.add('hidden');
+      if (generateBtn) generateBtn.disabled = false;
     }
   } catch (e) {
-    setMsg('tts-error', isAdmin() ? e.message : 'Failed to load text-to-audio settings');
+    setMsg('tts-error', userErrorMessage(e, 'Failed to load text-to-audio settings'));
   }
 }
 
 async function generateTts() {
   if (ttsGenerating) return;
-  const text = document.getElementById('tts-text').value;
-  const accent = document.getElementById('tts-accent').value;
-  const gender = document.getElementById('tts-gender').value;
-  const speed = Number(document.getElementById('tts-speed').value);
+  const text = byId('tts-text')?.value || '';
+  const accent = byId('tts-accent')?.value || 'en-US';
+  const gender = byId('tts-gender')?.value || 'female';
+  const speed = Number(byId('tts-speed')?.value || 1);
   const voiceId = voiceIdFromPrefs(accent, gender);
 
   setMsg('tts-error', '');
   setMsg('tts-success', '');
-  document.getElementById('tts-result').classList.add('hidden');
+  byId('tts-result')?.classList.add('hidden');
   saveTtsPreferences();
 
   if (!text.trim()) {
@@ -301,7 +444,8 @@ async function generateTts() {
   }
 
   ttsGenerating = true;
-  document.getElementById('tts-generate-btn').disabled = true;
+  const generateBtn = byId('tts-generate-btn');
+  if (generateBtn) generateBtn.disabled = true;
   showProgress('tts-progress', 5, 'Starting speech generation...', true);
 
   try {
@@ -327,119 +471,282 @@ async function generateTts() {
     if (ttsAudioUrl) URL.revokeObjectURL(ttsAudioUrl);
     ttsAudioUrl = URL.createObjectURL(blob);
 
-    const audio = document.getElementById('tts-audio');
-    audio.src = ttsAudioUrl;
-    const downloadLink = document.getElementById('tts-download-link');
-    downloadLink.href = ttsAudioUrl;
-    downloadLink.download = 'speech.wav';
+    const audio = byId('tts-audio');
+    if (audio) audio.src = ttsAudioUrl;
+    const downloadLink = byId('tts-download-link');
+    if (downloadLink) {
+      downloadLink.href = ttsAudioUrl;
+      downloadLink.download = 'speech.wav';
+    }
 
-    document.getElementById('tts-result').classList.remove('hidden');
+    byId('tts-result')?.classList.remove('hidden');
     setMsg('tts-success', 'Audio generated successfully. Preview below or download the WAV file.');
     showProgress('tts-progress', 100, 'Complete', true);
   } catch (e) {
-    setMsg('tts-error', isAdmin() ? e.message : 'Speech generation failed');
-    document.getElementById('tts-progress').classList.add('hidden');
+    setMsg('tts-error', userErrorMessage(e, 'Speech generation failed'));
+    byId('tts-progress')?.classList.add('hidden');
   } finally {
     ttsGenerating = false;
-    const generateBtn = document.getElementById('tts-generate-btn');
-    generateBtn.disabled = !(ttsConfig?.enabled && ttsConfig?.engine_ready);
+    if (generateBtn) generateBtn.disabled = !(ttsConfig?.enabled && ttsConfig?.engine_ready);
+  }
+}
+
+async function loadSettings() {
+  const settingsUsername = byId('settings-username');
+  if (settingsUsername && user) settingsUsername.textContent = user.username;
+  setMsg('change-password-error', '');
+  setMsg('change-password-success', '');
+  const adminSection = byId('admin-settings-section');
+  if (adminSection) adminSection.classList.toggle('hidden', !isAdmin());
+  if (isAdmin()) await loadAdmin();
+}
+
+async function changePasswordInSettings(e) {
+  e.preventDefault();
+  setMsg('change-password-error', '');
+  setMsg('change-password-success', '');
+
+  const currentPassword = byId('settings-current-pass')?.value || '';
+  const newPassword = byId('settings-new-pass')?.value || '';
+  const confirmPassword = byId('settings-confirm-pass')?.value || '';
+
+  const validation = validateNewPassword(newPassword, confirmPassword);
+  if (!validation.ok) {
+    setMsg('change-password-error', validation.message);
+    return;
+  }
+
+  try {
+    await api('/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        current_password: currentPassword,
+        new_password: newPassword,
+      }),
+    });
+    byId('change-password-form')?.reset();
+    if (user) {
+      user.must_change_password = false;
+      localStorage.setItem('asknexa_user', JSON.stringify(user));
+    }
+    setMsg('change-password-success', 'Password changed successfully');
+  } catch (ex) {
+    setMsg('change-password-error', userErrorMessage(ex, 'Could not change password'));
+  }
+}
+
+async function resetUserPassword(userId, newPassword) {
+  const validation = validateNewPassword(newPassword);
+  if (!validation.ok) {
+    setMsg('admin-error', validation.message);
+    return;
+  }
+  try {
+    const result = await api(`/admin/users/${userId}/reset-password`, {
+      method: 'POST',
+      body: JSON.stringify({ new_password: newPassword }),
+    });
+    setMsg('admin-error', '');
+    setMsg('admin-success', result.message || 'Password reset successfully');
+    await loadAdmin();
+  } catch (ex) {
+    setMsg('admin-error', userErrorMessage(ex, 'Could not reset password'));
   }
 }
 
 async function loadAdmin() {
   if (!isAdmin()) return;
-  const [users, models, health] = await Promise.all([api('/admin/users'), api('/admin/models'), api('/admin/health')]);
-  document.getElementById('health-info').innerHTML =
-    `<p>Version: ${health.asknexa_version}</p>
-     <p>Ollama: ${health.ollama_reachable ? 'OK' : 'Not reachable'}</p>
-     <p>Text to Audio: ${health.tts_engine_ready ? 'OK' : 'Not ready'}</p>
-     <p>Indexed chunks: ${health.indexed_chunks ?? 0}</p>`;
-  const sel = document.getElementById('model-select');
-  sel.innerHTML = models.available_models.map(m => `<option value="${m}" ${m === models.active_llm_model ? 'selected' : ''}>${m}</option>`).join('');
-  document.getElementById('user-table').innerHTML = users.map(u =>
-    `<tr><td>${esc(u.username)}</td><td>${u.role}</td><td>${u.is_active ? 'Active' : 'Inactive'}</td></tr>`
-  ).join('');
+  setMsg('admin-error', '');
+  setMsg('admin-success', '');
+  const [users, models, health] = await Promise.all([
+    api('/admin/users'),
+    api('/admin/models'),
+    api('/admin/health'),
+  ]);
+  const healthInfo = byId('health-info');
+  if (healthInfo) {
+    healthInfo.innerHTML =
+      `<p>Version: ${health.asknexa_version}</p>
+       <p>Ollama: ${health.ollama_reachable ? 'OK' : 'Not reachable'}</p>
+       <p>Text to Audio: ${health.tts_engine_ready ? 'OK' : 'Not ready'}</p>
+       <p>Indexed chunks: ${health.indexed_chunks ?? 0}</p>`;
+  }
+  const sel = byId('model-select');
+  if (sel) {
+    sel.innerHTML = models.available_models.map((m) =>
+      `<option value="${m}" ${m === models.active_llm_model ? 'selected' : ''}>${m}</option>`
+    ).join('');
+  }
+  const userTable = byId('user-table');
+  if (userTable) {
+    userTable.innerHTML = users.map((u) => {
+      const resetCell = u.id === user.id
+        ? '<td></td>'
+        : `<td>
+            <form class="settings-reset-form" data-reset-user-id="${u.id}">
+              <input type="password" placeholder="New password" required />
+              <button type="submit" class="btn-secondary">Reset</button>
+            </form>
+          </td>`;
+      return `<tr>
+        <td>${esc(u.username)}</td>
+        <td>${u.role}</td>
+        <td>${u.is_active ? 'Active' : 'Inactive'}</td>
+        ${resetCell}
+      </tr>`;
+    }).join('');
+
+    userTable.querySelectorAll('form[data-reset-user-id]').forEach((form) => {
+      form.addEventListener('submit', async (ev) => {
+        ev.preventDefault();
+        const userId = Number(form.dataset.resetUserId);
+        const newPass = form.querySelector('input[type="password"]')?.value || '';
+        await resetUserPassword(userId, newPass);
+        form.reset();
+      });
+    });
+  }
 }
 
-function esc(s) { const d = document.createElement('div'); d.textContent = s; return d.innerHTML; }
+function esc(s) {
+  const d = document.createElement('div');
+  d.textContent = s;
+  return d.innerHTML;
+}
 
-document.getElementById('login-form').onsubmit = async (e) => {
-  e.preventDefault();
-  const err = document.getElementById('login-error');
-  err.textContent = '';
-  try {
-    const username = document.getElementById('login-user').value;
-    const password = document.getElementById('login-pass').value;
-    const res = await api('/auth/login/json', { method: 'POST', body: JSON.stringify({ username, password }) });
-    token = res.access_token;
-    localStorage.setItem('asknexa_token', token);
-    user = await api('/auth/me');
-    localStorage.setItem('asknexa_user', JSON.stringify(user));
-    if (res.must_change_password) {
-      document.getElementById('login-screen').classList.add('hidden');
-      document.getElementById('pwd-screen').classList.remove('hidden');
-    } else {
-      await initApp();
+function bindEvents() {
+  byId('login-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setMsg('login-error', '');
+    try {
+      const username = byId('login-user')?.value;
+      const password = byId('login-pass')?.value;
+      const res = await api('/auth/login/json', {
+        method: 'POST',
+        body: JSON.stringify({ username, password }),
+      });
+      token = res.access_token;
+      localStorage.setItem('asknexa_token', token);
+      user = await api('/auth/me');
+      localStorage.setItem('asknexa_user', JSON.stringify(user));
+      if (res.must_change_password) {
+        byId('login-screen')?.classList.add('hidden');
+        byId('pwd-screen')?.classList.remove('hidden');
+      } else {
+        await initApp();
+      }
+    } catch (ex) {
+      setMsg('login-error', userErrorMessage(ex, 'Incorrect password'));
     }
-  } catch (ex) { err.textContent = ex.message; }
-};
+  });
 
-document.getElementById('pwd-form').onsubmit = async (e) => {
-  e.preventDefault();
-  const err = document.getElementById('pwd-error');
-  err.textContent = '';
-  try {
-    await api('/auth/change-password', {
-      method: 'POST',
-      body: JSON.stringify({
-        current_password: document.getElementById('pwd-current').value,
-        new_password: document.getElementById('pwd-new').value,
-      }),
-    });
-    user.must_change_password = false;
-    localStorage.setItem('asknexa_user', JSON.stringify(user));
-    document.getElementById('pwd-screen').classList.add('hidden');
-    await initApp();
-  } catch (ex) { err.textContent = ex.message; }
-};
+  byId('pwd-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setMsg('pwd-error', '');
+    const newPassword = byId('pwd-new')?.value || '';
+    const validation = validateNewPassword(newPassword);
+    if (!validation.ok) {
+      setMsg('pwd-error', validation.message);
+      return;
+    }
+    try {
+      await api('/auth/change-password', {
+        method: 'POST',
+        body: JSON.stringify({
+          current_password: byId('pwd-current')?.value,
+          new_password: byId('pwd-new')?.value,
+        }),
+      });
+      user.must_change_password = false;
+      localStorage.setItem('asknexa_user', JSON.stringify(user));
+      byId('pwd-screen')?.classList.add('hidden');
+      await initApp();
+    } catch (ex) {
+      setMsg('pwd-error', userErrorMessage(ex, 'Could not change password'));
+    }
+  });
 
-document.getElementById('logout-btn').onclick = logout;
-document.getElementById('new-chat-btn').onclick = () => { activeSession = null; loadMessages(); loadSessions(); showPanel('chat'); };
-document.getElementById('send-btn').onclick = sendChat;
-document.getElementById('chat-input').onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendChat(); } };
-document.getElementById('file-input').onchange = (e) => { if (e.target.files[0]) uploadDoc(e.target.files[0]); e.target.value = ''; };
-document.getElementById('model-select')?.addEventListener('change', async (e) => {
-  showProgress('admin-progress', 50, 'Updating model...');
-  try {
-    await api('/admin/models', { method: 'PUT', body: JSON.stringify({ active_llm_model: e.target.value }) });
-    showProgress('admin-progress', 100, 'Model updated');
-  } catch (ex) { document.getElementById('admin-error').textContent = ex.message; }
-});
-document.getElementById('add-user-form')?.addEventListener('submit', async (e) => {
-  e.preventDefault();
-  try {
-    await api('/admin/users', { method: 'POST', body: JSON.stringify({
-      username: document.getElementById('new-user').value,
-      password: document.getElementById('new-pass').value,
-      role: document.getElementById('new-role').value,
-    })});
-    document.getElementById('add-user-form').reset();
-    await loadAdmin();
-  } catch (ex) { document.getElementById('admin-error').textContent = ex.message; }
-});
-document.querySelectorAll('.nav button').forEach(b => b.onclick = () => showPanel(b.dataset.panel));
-document.getElementById('tts-generate-btn')?.addEventListener('click', generateTts);
-document.getElementById('tts-text')?.addEventListener('input', updateTtsCharCount);
-document.getElementById('tts-speed')?.addEventListener('input', (e) => {
-  document.getElementById('tts-speed-value').textContent = Number(e.target.value).toFixed(2);
-});
-document.getElementById('tts-accent')?.addEventListener('change', saveTtsPreferences);
-document.getElementById('tts-gender')?.addEventListener('change', saveTtsPreferences);
-document.getElementById('tts-speed')?.addEventListener('change', saveTtsPreferences);
+  byId('change-password-form')?.addEventListener('submit', changePasswordInSettings);
+
+  byId('logout-btn')?.addEventListener('click', logout);
+  byId('settings-btn')?.addEventListener('click', () => showPanel('settings'));
+  byId('new-chat-btn')?.addEventListener('click', () => {
+    activeSession = null;
+    loadMessages();
+    loadSessions();
+    showPanel('chat');
+  });
+  byId('send-btn')?.addEventListener('click', sendChat);
+  byId('chat-input')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      sendChat();
+    }
+  });
+  byId('file-input')?.addEventListener('change', (e) => {
+    if (e.target.files?.[0]) uploadDoc(e.target.files[0]);
+    e.target.value = '';
+  });
+  byId('model-select')?.addEventListener('change', async (e) => {
+    showProgress('admin-progress', 50, 'Updating model...');
+    try {
+      await api('/admin/models', { method: 'PUT', body: JSON.stringify({ active_llm_model: e.target.value }) });
+      showProgress('admin-progress', 100, 'Model updated');
+    } catch (ex) {
+      setMsg('admin-error', userErrorMessage(ex, 'Could not update model'));
+    }
+  });
+  byId('add-user-form')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const newPassword = byId('new-pass')?.value || '';
+    const validation = validateNewPassword(newPassword);
+    if (!validation.ok) {
+      setMsg('admin-error', validation.message);
+      return;
+    }
+    try {
+      await api('/admin/users', {
+        method: 'POST',
+        body: JSON.stringify({
+          username: byId('new-user')?.value,
+          password: byId('new-pass')?.value,
+          role: byId('new-role')?.value,
+        }),
+      });
+      byId('add-user-form')?.reset();
+      await loadAdmin();
+    } catch (ex) {
+      setMsg('admin-error', userErrorMessage(ex, 'Could not add user'));
+    }
+  });
+  document.querySelectorAll('.nav button').forEach((btn) => {
+    btn.addEventListener('click', () => showPanel(btn.dataset.panel));
+  });
+  byId('tts-generate-btn')?.addEventListener('click', generateTts);
+  byId('tts-text')?.addEventListener('input', updateTtsCharCount);
+  byId('tts-speed')?.addEventListener('input', (e) => {
+    const speedValue = byId('tts-speed-value');
+    if (speedValue) speedValue.textContent = Number(e.target.value).toFixed(2);
+  });
+  byId('tts-accent')?.addEventListener('change', saveTtsPreferences);
+  byId('tts-gender')?.addEventListener('change', saveTtsPreferences);
+  byId('tts-speed')?.addEventListener('change', saveTtsPreferences);
+}
+
+renderPasswordRequirements('pwd-requirements', 'settings-password-requirements', 'admin-password-requirements');
+bindEvents();
 
 if (token && user) {
-  api('/auth/me').then(() => user.must_change_password
-    ? (document.getElementById('login-screen').classList.add('hidden'), document.getElementById('pwd-screen').classList.remove('hidden'))
-    : initApp()
-  ).catch(logout);
+  api('/auth/me')
+    .then((me) => {
+      user = me;
+      localStorage.setItem('asknexa_user', JSON.stringify(user));
+      if (user.must_change_password) {
+        byId('login-screen')?.classList.add('hidden');
+        byId('pwd-screen')?.classList.remove('hidden');
+      } else {
+        return initApp();
+      }
+    })
+    .catch(() => logout());
 }

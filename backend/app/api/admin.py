@@ -10,9 +10,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
 from app.core.auth import get_current_admin, hash_password, sanitize_error_for_user
+from app.core.password_policy import password_strength_error, validate_password_strength
 from app.database import get_db
 from app.models.orm import AppSettings, User
-from app.schemas import ModelSettingsResponse, ModelSettingsUpdate, UserCreateRequest, UserResponse
+from app.schemas import ModelSettingsResponse, ModelSettingsUpdate, AdminResetPasswordRequest, UserCreateRequest, UserResponse
 from app.services.llm import ollama_service
 
 router = APIRouter(prefix="/admin", tags=["AskNexa Admin"])
@@ -39,6 +40,13 @@ async def create_user(
     existing = await db.execute(select(User).where(User.username == request.username))
     if existing.scalar_one_or_none():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
+
+    is_valid, failures = validate_password_strength(request.password)
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=password_strength_error(failures),
+        )
 
     user = User(
         username=request.username,
@@ -69,6 +77,37 @@ async def deactivate_user(
 
     user.is_active = False
     return {"success": True, "message": f"User {user.username} deactivated"}
+
+
+@router.post("/users/{user_id}/reset-password")
+async def reset_user_password(
+    user_id: int,
+    request: AdminResetPasswordRequest,
+    admin: Annotated[User, Depends(get_current_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Reset another user's password (admin only)."""
+    if user_id == admin.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Use Change Password in Settings to update your own password",
+        )
+
+    result = await db.execute(select(User).where(User.id == user_id))
+    user = result.scalar_one_or_none()
+    if not user:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+
+    is_valid, failures = validate_password_strength(request.new_password)
+    if not is_valid:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=password_strength_error(failures),
+        )
+
+    user.hashed_password = hash_password(request.new_password)
+    user.must_change_password = True
+    return {"success": True, "message": f"Password reset for {user.username}"}
 
 
 @router.get("/models", response_model=ModelSettingsResponse)

@@ -586,7 +586,9 @@ Base URL: `http://<host>:8080/api`
 |--------|----------|-------------|
 | POST | `/auth/login/json` | Login `{username, password}` → JWT |
 | GET | `/auth/me` | Current user (Bearer token) |
-| POST | `/auth/change-password` | Change password |
+| POST | `/auth/change-password` | Change own password |
+| GET | `/auth/password-requirements` | Password strength rules for the UI |
+| POST | `/admin/users/{id}/reset-password` | Admin reset another user's password `{new_password}` |
 
 ### Chat
 
