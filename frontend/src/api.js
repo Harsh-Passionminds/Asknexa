@@ -58,10 +58,15 @@ export const auth = {
 export const chat = {
   sessions: () => apiRequest('/chat/sessions'),
   messages: (sessionId) => apiRequest(`/chat/sessions/${sessionId}`),
-  send: (message, sessionId, useRag = true) =>
+  send: (message, sessionId, useRag = true, documentIds = null) =>
     apiRequest('/chat/send', {
       method: 'POST',
-      body: JSON.stringify({ message, session_id: sessionId, use_rag: useRag }),
+      body: JSON.stringify({
+        message,
+        session_id: sessionId,
+        use_rag: useRag,
+        ...(useRag && documentIds ? { document_ids: documentIds } : {}),
+      }),
     }),
   deleteSession: (sessionId) =>
     apiRequest(`/chat/sessions/${sessionId}`, { method: 'DELETE' }),

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_user, sanitize_error_for_user
+from app.core.documents import validate_owned_document_ids
 from app.database import get_db
 from app.models.orm import ChatMessage, ChatSession, User, UserRole
 from app.schemas import (
@@ -92,6 +93,9 @@ async def send_message(
 ):
     """Send a message and get AskNexa AI response."""
     is_admin = current_user.role == UserRole.ADMIN
+    document_ids: list[int] | None = None
+    if request.use_rag and request.document_ids:
+        document_ids = await validate_owned_document_ids(db, current_user.id, request.document_ids)
     try:
         session, user_msg, assistant_msg = await generate_chat_response(
             db,
@@ -99,6 +103,7 @@ async def send_message(
             request.message,
             session_id=request.session_id,
             use_rag=request.use_rag,
+            document_ids=document_ids,
         )
         return ChatResponse(
             session_id=session.id,

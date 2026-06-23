@@ -70,6 +70,7 @@ class ChatRequest(BaseModel):
     message: str
     session_id: Optional[int] = None
     use_rag: bool = True
+    document_ids: Optional[list[int]] = None
     template: Optional[str] = None
 
 

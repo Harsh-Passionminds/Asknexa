@@ -272,10 +272,80 @@ input:focus, select:focus, textarea:focus {
   border-top: 1px solid var(--asknexa-border);
   background: var(--asknexa-surface);
   display: flex;
-  gap: 0.5rem;
+  flex-direction: column;
+  gap: 0.6rem;
 }
 
-.chat-input-area textarea {
+.chat-input-row {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-end;
+}
+
+.chat-rag-options {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.chat-doc-picker {
+  border: 1px solid var(--asknexa-border);
+  border-radius: 8px;
+  padding: 0.5rem 0.65rem;
+  background: var(--asknexa-bg);
+}
+
+.chat-doc-picker-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.5rem;
+  margin-bottom: 0.4rem;
+  font-size: 0.75rem;
+  color: var(--asknexa-muted);
+}
+
+.btn-link {
+  background: transparent;
+  border: none;
+  color: var(--asknexa-primary);
+  padding: 0.15rem 0.35rem;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+
+.btn-link:hover {
+  text-decoration: underline;
+}
+
+.chat-doc-list {
+  max-height: 110px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.chat-doc-item {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.78rem;
+  cursor: pointer;
+}
+
+.chat-doc-item span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-doc-empty {
+  font-size: 0.75rem;
+  color: var(--asknexa-muted);
+}
+
+.chat-input-row textarea {
   flex: 1;
   resize: none;
   min-height: 44px;

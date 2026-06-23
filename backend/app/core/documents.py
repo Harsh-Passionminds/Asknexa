@@ -24,6 +24,32 @@ async def get_owned_document(
     return doc
 
 
+async def validate_owned_document_ids(
+    db: AsyncSession,
+    user_id: int,
+    document_ids: list[int],
+) -> list[int]:
+    """Ensure every document ID belongs to the user; return deduplicated IDs."""
+    if not document_ids:
+        return []
+
+    unique_ids = list(dict.fromkeys(document_ids))
+    result = await db.execute(
+        select(Document.id).where(
+            Document.id.in_(unique_ids),
+            Document.uploaded_by == user_id,
+        )
+    )
+    owned = {row[0] for row in result.all()}
+    missing = [doc_id for doc_id in unique_ids if doc_id not in owned]
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="One or more selected documents are invalid or not accessible",
+        )
+    return unique_ids
+
+
 async def list_user_documents(db: AsyncSession, user_id: int) -> list[Document]:
     """List documents owned by a specific AskNexa user."""
     result = await db.execute(

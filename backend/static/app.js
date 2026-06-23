@@ -9,6 +9,7 @@ let ttsConfig = null;
 let ttsAudioUrl = null;
 let ttsGenerating = false;
 let loggingOut = false;
+let chatIndexedDocs = [];
 
 const isAdmin = () => user?.role === 'admin';
 
@@ -131,7 +132,10 @@ function showPanel(name) {
   document.querySelectorAll('.panel').forEach((panel) => panel.classList.remove('active'));
   const panel = byId(`panel-${name}`);
   if (panel) panel.classList.add('active');
-  if (name === 'chat') loadMessages();
+  if (name === 'chat') {
+    loadMessages();
+    loadChatDocuments();
+  }
   if (name === 'documents') loadDocuments();
   if (name === 'tts') loadTtsPanel();
   if (name === 'settings') loadSettings();
@@ -224,6 +228,55 @@ async function loadSessions() {
   });
 }
 
+async function loadChatDocuments() {
+  const list = byId('chat-doc-list');
+  if (!list || !user) return;
+  try {
+    const docs = (await api('/documents/')).filter(
+      (d) => d.uploaded_by === user.id && d.status === 'indexed' && d.chunk_count > 0,
+    );
+    chatIndexedDocs = docs;
+    if (!docs.length) {
+      list.innerHTML = '<div class="empty">No indexed documents — upload in Documents tab</div>';
+      toggleChatDocPicker();
+      return;
+    }
+    list.innerHTML = docs
+      .map(
+        (d) =>
+          `<label class="chat-doc-item">
+            <input type="checkbox" class="chat-doc-checkbox" data-id="${d.id}" checked />
+            <span title="${esc(d.original_name)}">${esc(d.original_name)}</span>
+          </label>`,
+      )
+      .join('');
+  } catch {
+    list.innerHTML = '<div class="empty">Could not load documents</div>';
+  }
+  toggleChatDocPicker();
+}
+
+function toggleChatDocPicker() {
+  const useRag = byId('use-rag')?.checked ?? true;
+  const picker = byId('chat-doc-picker');
+  if (picker) picker.classList.toggle('hidden', !useRag);
+}
+
+function setAllChatDocSelection(checked) {
+  document.querySelectorAll('.chat-doc-checkbox').forEach((cb) => {
+    cb.checked = checked;
+  });
+}
+
+function getSelectedDocumentIds() {
+  const checkboxes = document.querySelectorAll('.chat-doc-checkbox');
+  if (!checkboxes.length) return null;
+  const selected = [...checkboxes].filter((cb) => cb.checked).map((cb) => Number(cb.dataset.id));
+  if (!selected.length) return [];
+  if (selected.length === checkboxes.length) return null;
+  return selected;
+}
+
 async function loadMessages() {
   const box = byId('chat-messages');
   if (!box) return;
@@ -242,12 +295,22 @@ async function sendChat() {
   if (!msg) return;
   input.value = '';
   const useRag = byId('use-rag')?.checked ?? true;
+  let documentIds = null;
+  if (useRag) {
+    documentIds = getSelectedDocumentIds();
+    if (documentIds && documentIds.length === 0) {
+      setMsg('chat-error', 'Select at least one document, or turn off document context.');
+      return;
+    }
+  }
   setMsg('chat-error', '');
   showProgress('chat-progress', 30, useRag ? 'Searching documents and generating response...' : 'Generating response...');
   try {
+    const payload = { message: msg, session_id: activeSession, use_rag: useRag };
+    if (useRag && documentIds) payload.document_ids = documentIds;
     const res = await api('/chat/send', {
       method: 'POST',
-      body: JSON.stringify({ message: msg, session_id: activeSession, use_rag: useRag }),
+      body: JSON.stringify(payload),
     });
     activeSession = res.session_id;
     await loadSessions();
@@ -294,6 +357,7 @@ async function uploadDoc(file) {
 
     const result = await trackProgress(operation_id, 'doc-progress');
     await loadDocuments();
+    await loadChatDocuments();
 
     if (result?.success) {
       setMsg('doc-success', `✓ ${file.name} indexed successfully and ready for chat.`);
@@ -314,6 +378,7 @@ async function deleteDoc(id) {
     await api(`/documents/${id}`, { method: 'DELETE' });
     showProgress('doc-progress', 100, 'Deleted');
     await loadDocuments();
+    await loadChatDocuments();
   } catch (e) {
     setMsg('doc-error', userErrorMessage(e, 'Delete failed'));
   }
@@ -677,6 +742,9 @@ function bindEvents() {
     showPanel('chat');
   });
   byId('send-btn')?.addEventListener('click', sendChat);
+  byId('use-rag')?.addEventListener('change', toggleChatDocPicker);
+  byId('chat-doc-select-all')?.addEventListener('click', () => setAllChatDocSelection(true));
+  byId('chat-doc-clear')?.addEventListener('click', () => setAllChatDocSelection(false));
   byId('chat-input')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();

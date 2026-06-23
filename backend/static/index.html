@@ -63,8 +63,22 @@
             <div id="chat-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
             <div id="chat-error" class="error"></div>
             <div class="chat-options">
-              <input type="checkbox" id="use-rag" checked />
-              <label for="use-rag">Use uploaded documents (RAG)</label>
+              <div class="chat-rag-toggle">
+                <input type="checkbox" id="use-rag" checked />
+                <label for="use-rag">Use uploaded documents</label>
+              </div>
+              <div id="chat-doc-picker" class="chat-doc-picker">
+                <div class="chat-doc-picker-header">
+                  <span>Select documents for context</span>
+                  <div class="chat-doc-picker-actions">
+                    <button type="button" id="chat-doc-select-all" class="btn-link">All</button>
+                    <button type="button" id="chat-doc-clear" class="btn-link">None</button>
+                  </div>
+                </div>
+                <div id="chat-doc-list" class="chat-doc-list">
+                  <div class="empty">Loading documents...</div>
+                </div>
+              </div>
             </div>
             <div class="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="Ask AskNexa about your documents..."></textarea>

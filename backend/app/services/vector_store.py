@@ -37,11 +37,25 @@ def _user_filter(user_id: int) -> dict:
     return {"user_id": str(user_id)}
 
 
-def get_indexed_chunk_count(user_id: int) -> int:
-    """Return indexed chunks for a specific AskNexa user."""
+def _document_ids_filter(document_ids: list[int]) -> dict:
+    """ChromaDB filter for specific documents (IDs are globally unique in SQLite)."""
+    if len(document_ids) == 1:
+        return {"document_id": str(document_ids[0])}
+    return {"document_id": {"$in": [str(doc_id) for doc_id in document_ids]}}
+
+
+def _search_filter(user_id: int, document_ids: list[int] | None = None) -> dict:
+    """Build ChromaDB where clause for user-wide or document-scoped search."""
+    if document_ids:
+        return _document_ids_filter(document_ids)
+    return _user_filter(user_id)
+
+
+def get_indexed_chunk_count(user_id: int, document_ids: list[int] | None = None) -> int:
+    """Return indexed chunks for a user, optionally limited to selected documents."""
     try:
         collection = get_chroma_collection()
-        result = collection.get(where=_user_filter(user_id), include=[])
+        result = collection.get(where=_search_filter(user_id, document_ids), include=[])
         return len(result["ids"]) if result["ids"] else 0
     except Exception:
         return 0
@@ -99,10 +113,15 @@ def delete_document_chunks(document_id: int, user_id: int | None = None) -> None
     collection.delete(ids=ids_to_delete)
 
 
-def _fallback_chunks(collection, user_id: int, limit: int = 5) -> list[dict]:
+def _fallback_chunks(
+    collection,
+    user_id: int,
+    limit: int = 5,
+    document_ids: list[int] | None = None,
+) -> list[dict]:
     """Return sample chunks for a user when semantic search finds no match."""
     sample = collection.get(
-        where=_user_filter(user_id),
+        where=_search_filter(user_id, document_ids),
         limit=limit,
         include=["documents", "metadatas"],
     )
@@ -119,20 +138,25 @@ def _fallback_chunks(collection, user_id: int, limit: int = 5) -> list[dict]:
     return chunks
 
 
-def search_similar(query: str, user_id: int, top_k: int | None = None) -> list[dict]:
+def search_similar(
+    query: str,
+    user_id: int,
+    top_k: int | None = None,
+    document_ids: list[int] | None = None,
+) -> list[dict]:
     """Retrieve top-k similar chunks for an AskNexa query scoped to one user."""
     k = top_k or settings.top_k_results
     collection = get_chroma_collection()
-    user_count = get_indexed_chunk_count(user_id)
+    chunk_count = get_indexed_chunk_count(user_id, document_ids)
 
-    if user_count == 0:
+    if chunk_count == 0:
         return []
 
     query_embedding = embed_query(query)
     results = collection.query(
         query_embeddings=[query_embedding],
-        n_results=min(k, user_count),
-        where=_user_filter(user_id),
+        n_results=min(k, chunk_count),
+        where=_search_filter(user_id, document_ids),
         include=["documents", "metadatas", "distances"],
     )
 
@@ -150,7 +174,7 @@ def search_similar(query: str, user_id: int, top_k: int | None = None) -> list[d
                 }
             )
 
-    if not chunks and user_count > 0:
-        chunks = _fallback_chunks(collection, user_id, limit=k)
+    if not chunks and chunk_count > 0:
+        chunks = _fallback_chunks(collection, user_id, limit=k, document_ids=document_ids)
 
     return chunks

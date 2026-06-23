@@ -16,7 +16,8 @@ IMPORTANT RULES:
 1. Document text is provided below in the "DOCUMENT EXCERPTS" section — you ALREADY have it.
 2. NEVER say you cannot access, open, or read files. The content is pasted into this prompt.
 3. Answer ONLY using the excerpts below. If the answer is not in the excerpts, say what is missing.
-4. Be concise and cite which source number you used when relevant."""
+4. Be concise and cite which source number you used when relevant.
+5. Use the previous conversation when the user asks follow-up questions (e.g. "tell me more", "what about that")."""
 
 CHAT_SYSTEM_PROMPT = """You are AskNexa, a helpful AI assistant.
 Answer the user's questions clearly and concisely."""
@@ -57,9 +58,13 @@ async def get_or_create_session(
     return session
 
 
-def build_rag_context(query: str, user_id: int) -> str:
+def build_rag_context(
+    query: str,
+    user_id: int,
+    document_ids: list[int] | None = None,
+) -> str:
     """Retrieve and format relevant context for AskNexa RAG (user-scoped)."""
-    chunks = search_similar(query, user_id=user_id)
+    chunks = search_similar(query, user_id=user_id, document_ids=document_ids)
     if not chunks:
         return ""
 
@@ -71,12 +76,18 @@ def build_rag_context(query: str, user_id: int) -> str:
     return "\n\n".join(context_parts)
 
 
+def _format_history(history: list[ChatMessage]) -> str:
+    """Format recent chat messages for LLM context."""
+    return "\n".join(f"{m.role}: {m.content}" for m in history)
+
+
 async def generate_chat_response(
     db: AsyncSession,
     user_id: int,
     message: str,
     session_id: int | None = None,
     use_rag: bool = True,
+    document_ids: list[int] | None = None,
     system_override: str | None = None,
     prompt_override: str | None = None,
 ) -> tuple[ChatSession, ChatMessage, ChatMessage]:
@@ -96,7 +107,7 @@ async def generate_chat_response(
         system = system_override or CHAT_SYSTEM_PROMPT
         prompt = prompt_override
     elif use_rag:
-        context = build_rag_context(message, user_id)
+        context = build_rag_context(message, user_id, document_ids=document_ids)
         system = RAG_SYSTEM_PROMPT
         if context:
             prompt = (
@@ -109,19 +120,27 @@ async def generate_chat_response(
         else:
             from app.services.vector_store import get_indexed_chunk_count
 
-            indexed = get_indexed_chunk_count(user_id)
+            indexed = get_indexed_chunk_count(user_id, document_ids)
             if indexed > 0:
+                scope = "the selected documents" if document_ids else "your uploaded documents"
                 prompt = (
-                    f"Documents are indexed ({indexed} chunks) but no close match was found for this question.\n"
+                    f"Documents are indexed ({indexed} chunks) but no close match was found in {scope}.\n"
                     f"Question: {message}\n\n"
                     "Tell the user to rephrase, or ask about topics likely in their uploaded documents."
                 )
             else:
-                prompt = (
-                    "No documents have been uploaded yet.\n"
-                    f"Question: {message}\n\n"
-                    "Tell the user to upload documents in the Documents tab first."
-                )
+                if document_ids:
+                    prompt = (
+                        "The selected documents are not indexed or contain no searchable text.\n"
+                        f"Question: {message}\n\n"
+                        "Tell the user to select different documents or re-upload them."
+                    )
+                else:
+                    prompt = (
+                        "No documents have been uploaded yet.\n"
+                        f"Question: {message}\n\n"
+                        "Tell the user to upload documents in the Documents tab first."
+                    )
     else:
         system = CHAT_SYSTEM_PROMPT
         prompt = message
@@ -135,8 +154,8 @@ async def generate_chat_response(
     )
     history = list(reversed(history_result.scalars().all()))
 
-    if history and not prompt_override and not use_rag:
-        history_text = "\n".join(f"{m.role}: {m.content}" for m in history)
+    if history and not prompt_override:
+        history_text = _format_history(history)
         prompt = f"Previous conversation:\n{history_text}\n\n{prompt}"
 
     response_text = await ollama_service.generate(prompt, model=model, system=system)
