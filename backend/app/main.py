@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import admin, auth, chat, documents, progress, tts
+from app.api import admin, auth, chat, documents, presentations, progress, tts
 from app.config import INSTALL_ROOT, get_settings
 from app.database import init_db
 from app.services.bootstrap import bootstrap_admin, bootstrap_settings
@@ -29,8 +29,10 @@ async def lifespan(app: FastAPI):
         await db.commit()
 
     from app.services.tts_service import cleanup_expired_jobs
+    from app.services.presentation_service import cleanup_expired_jobs as cleanup_presentation_jobs
 
     cleanup_expired_jobs()
+    cleanup_presentation_jobs()
 
     yield
 
@@ -56,6 +58,7 @@ app.include_router(documents.router, prefix="/api")
 app.include_router(admin.router, prefix="/api")
 app.include_router(progress.router, prefix="/api")
 app.include_router(tts.router, prefix="/api")
+app.include_router(presentations.router, prefix="/api")
 
 
 @app.get("/api/health")

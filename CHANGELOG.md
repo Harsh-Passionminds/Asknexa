@@ -7,10 +7,43 @@ and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-06-26
+
 ### Added
 
+- **Presentation Builder** — standalone sidebar feature to generate `.pptx` slide decks offline
+  - Optional custom `.pptx` template (validated for Title + Content layout) or default **black slide theme**
+  - Per-slide title, body text (one bullet per line), and **optional narrator text**
+  - Optional per-slide narration via Piper TTS (same engine as Text to Audio); WAV embedded in slides
+  - Slide builder UI: add slides, reorder (↑↓), edit, delete; layman-friendly generation progress
+  - API: `GET /presentations/config`, `POST /presentations/templates/upload`, `POST /presentations/generate`, `GET /presentations/{job_id}/download`
+  - Admin: `GET/PUT /admin/presentation-settings` — configurable max slides per presentation (default 30)
+  - Job debug metadata in `data/presentations/user_{id}/jobs/{job_id}/meta.json` (`slides_with_narration`, `audio_files`)
+- Dependency: `python-pptx` for offline PowerPoint generation
+- `ASKNEXA_SERVICE_NAME` in `install.sh` for multi-instance systemd units (e.g. `asknexa-dev2`)
+- Install script validates `uvicorn` exists before registering systemd service
+
+### Changed
+
+- TTS readiness checks use **any available voice** (not all four required) for Text to Audio and presentation narration
+- Narration speaker icon: larger (1″), bottom-right from slide dimensions, brought to front on custom templates
+- `install.sh` creates `data/presentations/` directory
+
+### Fixed
+
+- Presentation narration error messages now explain Piper/voice setup instead of generic failures
+- Multi-instance dev2: documented `status=203/EXEC` (missing venv/uvicorn) in DEVELOPER.md
+
+### Notes
+
+- **Microsoft PowerPoint (desktop)** is the supported viewer for embedded narration
+- **Google Drive / Google Slides** does not reliably preserve or play embedded PPTX audio
+- After upgrade: re-run `install.sh` or `pip install` so `python-pptx` is in venv; restart service
+
+### Added (prior unreleased — section-aware RAG)
+
 - **Section-aware document preprocessing** — DOCX headings, PDF/text heuristics, section-first chunking with TOC cache (`section_index` on documents)
-- **Synthesis pipeline** for presentations, brochures, website content: map sections → harvest verified facts → compose grounded output → optional suggested enhancement layer
+- **Synthesis pipeline** for long-form content (presentations, brochures, website copy in chat): map sections → harvest verified facts → compose grounded output → optional suggested enhancement
 - **Hybrid retrieval** — semantic search with keyword/section boosting for product names and section titles
 - **Per-section retrieval** during synthesis (configurable chunks per section)
 - **Fact verification** — removes document claims whose quotes cannot be matched to source chunks

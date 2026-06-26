@@ -8,13 +8,14 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 ASKNEXA_USER="${ASKNEXA_USER:-asknexa}"
 ASKNEXA_PORT="${ASKNEXA_PORT:-8080}"
+ASKNEXA_SERVICE_NAME="${ASKNEXA_SERVICE_NAME:-asknexa}"
 VENV_DIR="$INSTALL_DIR/venv"
 PACKAGES_DIR="$INSTALL_DIR/bundle/offline-packages"
-SERVICE_FILE="/etc/systemd/system/asknexa.service"
+SERVICE_FILE="/etc/systemd/system/${ASKNEXA_SERVICE_NAME}.service"
 
 echo "========================================="
 echo " AskNexa Offline Installation"
-echo " Version 1.1.0"
+echo " Version 1.2.0"
 echo "========================================="
 
 # --- Check prerequisites ---
@@ -47,6 +48,7 @@ echo "[2/7] Creating AskNexa data directories..."
 mkdir -p "$INSTALL_DIR/data/uploads"
 mkdir -p "$INSTALL_DIR/data/chroma"
 mkdir -p "$INSTALL_DIR/data/tts"
+mkdir -p "$INSTALL_DIR/data/presentations"
 mkdir -p "$INSTALL_DIR/logs"
 
 # --- Setup Python virtual environment ---
@@ -142,6 +144,25 @@ fi
 
 echo "  Python dependencies installed successfully"
 
+if [ ! -x "$VENV_DIR/bin/uvicorn" ]; then
+    echo ""
+    echo "ERROR: uvicorn was not installed into the virtual environment."
+    echo "  Expected: $VENV_DIR/bin/uvicorn"
+    echo ""
+    echo "Re-run this script after fixing the offline bundle, or install manually:"
+    echo "  $VENV_PIP install --no-index --find-links=$PACKAGES_DIR -r $INSTALL_DIR/backend/requirements.txt"
+    exit 1
+fi
+
+if ! "$VENV_DIR/bin/python" -c "import uvicorn, fastapi" 2>/dev/null; then
+    echo ""
+    echo "ERROR: Virtual environment is missing uvicorn or fastapi."
+    echo "  Python: $VENV_DIR/bin/python"
+    exit 1
+fi
+
+echo "  Verified uvicorn in virtual environment"
+
 # --- Install Ollama if not present ---
 echo ""
 echo "[5/7] Setting up Ollama for AskNexa LLM inference..."
@@ -214,7 +235,7 @@ echo ""
 echo "[7/7] Creating AskNexa systemd service..."
 sudo tee "$SERVICE_FILE" > /dev/null << EOF
 [Unit]
-Description=AskNexa Offline RAG AI Chatbot
+Description=AskNexa Offline RAG AI Chatbot (${ASKNEXA_SERVICE_NAME})
 After=network.target ollama.service
 
 [Service]
@@ -231,8 +252,13 @@ RestartSec=5
 WantedBy=multi-user.target
 EOF
 
+if [ ! -x "$VENV_DIR/bin/uvicorn" ]; then
+    echo "ERROR: Refusing to register systemd service — uvicorn missing at $VENV_DIR/bin/uvicorn"
+    exit 1
+fi
+
 sudo systemctl daemon-reload
-sudo systemctl enable asknexa.service
+sudo systemctl enable "${ASKNEXA_SERVICE_NAME}.service"
 
 # --- Create environment file ---
 cat > "$INSTALL_DIR/.env" << EOF
@@ -254,12 +280,12 @@ echo "  Password: AskNexa@Admin123"
 echo "  (You will be required to change this on first login)"
 echo ""
 echo "Start AskNexa:"
-echo "  sudo systemctl start asknexa"
+echo "  sudo systemctl start ${ASKNEXA_SERVICE_NAME}"
 echo ""
 echo "Access AskNexa at:"
 echo "  http://<server-ip>:$ASKNEXA_PORT"
 echo ""
 echo "Check status:"
-echo "  sudo systemctl status asknexa"
-echo "  sudo journalctl -u asknexa -f"
+echo "  sudo systemctl status ${ASKNEXA_SERVICE_NAME}"
+echo "  sudo journalctl -u ${ASKNEXA_SERVICE_NAME} -f"
 echo ""

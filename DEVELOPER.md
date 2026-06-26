@@ -1,6 +1,6 @@
 # AskNexa Developer Guide
 
-This document helps developers customize, extend, and deploy **AskNexa** (v1.1.0). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
+This document helps developers customize, extend, and deploy **AskNexa** (v1.2.0). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
 
 ---
 
@@ -15,8 +15,11 @@ This document helps developers customize, extend, and deploy **AskNexa** (v1.1.0
 7. [API Overview](#api-overview)
 8. [RAG Pipeline](#rag-pipeline)
 9. [Adding Features](#adding-features)
-10. [Deployment Checklist](#deployment-checklist)
-11. [Troubleshooting for Developers](#troubleshooting-for-developers)
+10. [Presentation Builder](#presentation-builder)
+11. [Deployment Checklist](#deployment-checklist)
+12. [Second instance (dev2) on the same server](#second-instance-dev2-on-the-same-server)
+13. [Troubleshooting for Developers](#troubleshooting-for-developers)
+    - [Presentation narration audio missing](#presentation-slides-work-but-narration-audio-is-missing)
 
 ---
 
@@ -33,11 +36,15 @@ AskNexa/
 │   │   │   ├── auth.py             # Login, password change
 │   │   │   ├── chat.py             # Chat, sessions, marketing
 │   │   │   ├── documents.py        # Upload, list, delete
-│   │   │   ├── admin.py            # Users, models, health
+│   │   │   ├── admin.py            # Users, models, health, presentation settings
+│   │   │   ├── tts.py              # Text to Audio API
+│   │   │   ├── presentations.py    # Presentation Builder API
 │   │   │   └── progress.py         # SSE + polling progress
 │   │   ├── core/
 │   │   │   ├── auth.py             # JWT (with uid), bcrypt, role checks
 │   │   │   ├── documents.py        # Per-user document ownership helpers
+│   │   │   ├── presentations.py    # Presentation job paths and metadata
+│   │   │   ├── tts.py              # Piper voice definitions
 │   │   │   └── progress.py         # In-memory progress tracker
 │   │   ├── models/orm.py           # User, ChatSession, Document, etc.
 │   │   ├── schemas/__init__.py     # Pydantic request/response models
@@ -49,6 +56,10 @@ AskNexa/
 │   │       ├── ingestion.py        # Upload → chunk → embed → index
 │   │       ├── llm.py              # Ollama API client
 │   │       ├── marketing_templates.py  # Marketing prompt templates
+│   │       ├── presentation_service.py # PPTX generation + optional narration
+│   │       ├── presentation_template.py # Template validation, black theme, audio embed
+│   │       ├── presentation_progress.py # Layman-friendly progress messages
+│   │       ├── tts_service.py      # Piper synthesis jobs
 │   │       ├── rag_service.py      # RAG chat generation
 │   │       └── vector_store.py     # ChromaDB operations
 │   ├── static/                     # ★ Production UI (no build step)
@@ -70,7 +81,7 @@ AskNexa/
 │   └── start_dev.sh                # Local dev server
 ├── models/embeddings/              # Offline embedding model files
 ├── bundle/offline-packages/        # Offline Python wheels
-├── data/                           # Runtime: DB, uploads, ChromaDB (gitignored)
+├── data/                           # Runtime: DB, uploads, ChromaDB, presentations (gitignored)
 ├── README.md
 ├── CHANGELOG.md
 └── DEVELOPER.md                    # This file
@@ -656,7 +667,76 @@ Base URL: `http://<host>:8080/api`
 | DELETE | `/admin/users/{id}` | Deactivate user |
 | GET | `/admin/models` | Get/set LLM model |
 | PUT | `/admin/models` | Update active model |
+| GET | `/admin/presentation-settings` | Max slides per presentation |
+| PUT | `/admin/presentation-settings` | Update `{max_slides}` (1–200) |
 | GET | `/admin/health` | System health + indexed chunks (current admin user only) |
+
+### Presentation Builder (all authenticated users)
+
+Standalone `.pptx` generation — not tied to chat or RAG. Uses **python-pptx** for slide assembly and **Piper TTS** (optional) for per-slide narration.
+
+| Method | Endpoint | Description |
+|--------|----------|-------------|
+| GET | `/presentations/config` | Limits, TTS readiness, narration unavailable reason |
+| POST | `/presentations/templates/upload` | Upload `.pptx` template (multipart) → validates layout |
+| POST | `/presentations/generate` | Build deck → `{job_id, operation_id, download_url}` |
+| GET | `/presentations/{job_id}/download` | Download generated `.pptx` (current user only) |
+
+**Generate request body:**
+
+```json
+{
+  "template_id": "optional-uuid-from-upload",
+  "voice_id": "en_us_female",
+  "speed": 1.0,
+  "slides": [
+    {
+      "title": "Slide title",
+      "body": "Bullet one\nBullet two",
+      "narrator_text": "Optional spoken narration for this slide"
+    }
+  ]
+}
+```
+
+- Omit `template_id` to use the **black slide theme** (white title/body on black background).
+- Omit `narrator_text` (or leave empty) for slides without audio.
+- Poll `/progress/{operation_id}/status` during generation (layman-friendly step messages).
+
+**Template requirements:**
+
+- File format: `.pptx` only
+- Slide master must include a layout with **Title** and **Content** placeholders
+- Branding (logo, colors) should live on the **slide master**, not only on a sample slide
+- Max file size: configurable (default 25 MB)
+
+**Key backend files:**
+
+| File | Role |
+|------|------|
+| `api/presentations.py` | REST routes |
+| `services/presentation_service.py` | Validation, TTS per slide, job orchestration |
+| `services/presentation_template.py` | Template validation, text styling, audio embed |
+| `core/presentations.py` | Job paths under `data/presentations/user_{id}/` |
+
+**Data locations:**
+
+```text
+data/presentations/user_{id}/
+├── templates/{template_id}.pptx    # uploaded templates (per session)
+└── jobs/{job_id}/
+    ├── meta.json                   # slide_count, slides_with_narration, audio_files
+    ├── presentation.pptx           # output
+    └── slide_001.wav               # per-slide TTS (debugging; TTL cleanup)
+```
+
+**Viewer compatibility:**
+
+| Viewer | Embedded narration |
+|--------|-------------------|
+| Microsoft PowerPoint (desktop) | Supported — speaker icon bottom-right; click to play in Slide Show |
+| Google Drive / Google Slides | Not supported — conversion drops or hides embedded audio |
+| LibreOffice Impress | Limited |
 
 ### Text to Audio (all authenticated users)
 
@@ -716,6 +796,8 @@ Response to user
 - Uploads: `data/uploads/user_{id}/` (per user)
 - Vector index: `data/chroma/` (shared store, filtered by `user_id` metadata)
 - SQLite DB: `data/asknexa.db`
+- Presentations: `data/presentations/user_{id}/` (templates + job output)
+- TTS jobs: `data/tts/user_{id}/`
 
 ---
 
@@ -740,6 +822,69 @@ Response to user
 
 ---
 
+## Presentation Builder
+
+### Overview
+
+The Presentation Builder lets users create `.pptx` files offline with:
+
+1. Optional **custom template** (uploaded `.pptx`) or default **black theme**
+2. Per-slide **title** and **body** text (app-managed font sizes; one bullet per line in body)
+3. Optional **narrator text** per slide → Piper TTS → WAV embedded on the slide
+
+It reuses the Text to Audio Piper stack but does **not** use Ollama or RAG.
+
+### UI flow (`backend/static/`)
+
+| Panel | IDs / behaviour |
+|-------|-----------------|
+| Sidebar | `data-panel="presentations"` → `#panel-presentations` |
+| Template | `#pres-template-input` → `POST /presentations/templates/upload` |
+| Slide form | Title, body, optional narrator → **Add slide** |
+| Slide list | Reorder ↑↓, edit, delete; shows **With narration** / **No narration** |
+| Generate | `POST /presentations/generate` → progress poll → download link |
+
+Voice prefs stored in `localStorage` key `asknexa_pres_prefs`.
+
+### Configuration (`config.py`)
+
+| Setting | Default | Env override |
+|---------|---------|--------------|
+| `presentation_enabled` | `true` | `ASKNEXA_PRESENTATION_ENABLED` |
+| `presentation_dir` | `data/presentations` | — |
+| `presentation_max_template_mb` | `25` | — |
+| `presentation_default_max_slides` | `30` | `ASKNEXA_PRESENTATION_DEFAULT_MAX_SLIDES` |
+| `presentation_max_title_chars` | `200` | — |
+| `presentation_max_body_chars` | `4000` | — |
+| `presentation_title_font_pt` | `32` | — |
+| `presentation_body_font_pt` | `18` | — |
+| `presentation_job_ttl_hours` | `24` | — |
+
+Admin **max slides** is stored in SQLite `app_settings.max_presentation_slides` (overrides default for all users).
+
+### Dependencies
+
+- `python-pptx` in `backend/requirements.txt` — must be in offline wheel bundle after upgrade
+- Piper binary: `models/piper/piper`
+- At least one voice in `models/tts/` for narration
+
+After adding `python-pptx`, on target:
+
+```bash
+cd /opt/AskNexa
+bash scripts/download_bundle_linux.sh   # if online
+bash scripts/install.sh
+sudo systemctl restart asknexa
+```
+
+### Extending
+
+- **New layout rules** — edit `presentation_template.py` → `find_title_content_layout()`
+- **Audio position/size** — edit `embed_slide_audio()` (currently bottom-right, 1″ icon, top z-order)
+- **Auto-play in Slide Show** — not implemented; would require OOXML animation elements (future work)
+
+---
+
 ## Deployment Checklist
 
 - [ ] `python3 --version` on target matches `ASKNEXA_TARGET_PYTHON` used for bundle
@@ -758,10 +903,159 @@ Response to user
 - [ ] User A cannot see User B's documents or chat sessions
 - [ ] Logout/login clears previous user's UI state
 - [ ] Admin health shows `indexed_chunks > 0` after that admin uploads a document
+- [ ] `python-pptx` installed in venv (`venv/bin/python -c "import pptx"`)
+- [ ] **Presentations** panel loads; generate without template produces black-theme `.pptx`
+- [ ] Narration: Piper OK in admin health; slide with narrator text plays in **PowerPoint desktop**
+- [ ] Admin can set max slides per presentation in Settings
+
+---
+
+## Second instance (dev2) on the same server
+
+Use a **separate install directory**, **port**, **systemd unit name**, and **`.env`** so dev2 does not share data with production.
+
+| Item | Production example | Dev2 example |
+|------|-------------------|--------------|
+| Install dir | `/opt/AskNexa` | `/opt/AskNexa-dev2` |
+| Port | `8080` | `8081` |
+| systemd unit | `asknexa.service` | `asknexa-dev2.service` |
+| Database | `data/asknexa.db` (under install dir) | separate file in dev2 dir |
+| `.env` | own `ASKNEXA_SECRET_KEY` | own secret key |
+
+**Install dev2 (on the server, from the dev2 directory):**
+
+```bash
+cd /opt/AskNexa-dev2
+sudo apt install -y python3 python3-venv python3-pip   # if not already installed
+
+# Offline wheels must exist under bundle/offline-packages/
+# (copy from prod or re-run download_bundle_linux.sh in this directory)
+
+chmod +x scripts/*.sh
+ASKNEXA_PORT=8081 ASKNEXA_SERVICE_NAME=asknexa-dev2 bash scripts/install.sh
+sudo systemctl start asknexa-dev2
+curl http://localhost:8081/api/health
+```
+
+**Share heavy assets (optional, saves disk):**
+
+```bash
+# From /opt/AskNexa-dev2 — only if models already exist in prod
+ln -sfn /opt/AskNexa/models /opt/AskNexa-dev2/models
+```
+
+Do **not** symlink `data/` — each instance needs its own database and uploads.
+
+**Manual systemd unit** (if you created the service by hand, it must match these paths exactly):
+
+```ini
+[Unit]
+Description=AskNexa Dev2 - Offline RAG AI Chatbot
+After=network.target ollama.service
+
+[Service]
+Type=simple
+User=YOUR_LINUX_USERNAME
+WorkingDirectory=/opt/AskNexa-dev2
+Environment=ASKNEXA_DATA_DIR=/opt/AskNexa-dev2/data
+Environment=PATH=/opt/AskNexa-dev2/venv/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/opt/AskNexa-dev2/venv/bin/uvicorn app.main:app --host 0.0.0.0 --port 8081 --app-dir /opt/AskNexa-dev2/backend
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+Replace `YOUR_LINUX_USERNAME` with a real account on the server (`id -un`). Using a user that does not exist causes `status=217/USER`.
 
 ---
 
 ## Troubleshooting for Developers
+
+### systemd `status=203/EXEC` — service will not start (activating auto-restart)
+
+**Symptom:**
+
+```text
+Active: activating (auto-restart) (Result: exit-code)
+Main PID: ... (code=exited, status=203/EXEC)
+ExecStart=/opt/AskNexa-dev2/venv/bin/uvicorn ...
+```
+
+**Meaning:** systemd could not **execute** the `ExecStart` command. Almost always the **virtualenv or `uvicorn` binary is missing**, not executable, or points at a broken Python interpreter.
+
+**Debug on the server (run in order):**
+
+```bash
+INSTALL=/opt/AskNexa-dev2   # change if your path differs
+
+# 1) Does the uvicorn file exist?
+ls -la "$INSTALL/venv/bin/uvicorn"
+
+# 2) Is it executable?
+test -x "$INSTALL/venv/bin/uvicorn" && echo "uvicorn: OK" || echo "uvicorn: MISSING or not executable"
+
+# 3) Does the venv Python work?
+"$INSTALL/venv/bin/python" --version
+"$INSTALL/venv/bin/python" -c "import uvicorn, fastapi; print('imports OK')"
+
+# 4) Wrong shebang? (common if venv was copied from another machine/path)
+head -1 "$INSTALL/venv/bin/uvicorn"
+# Should reference $INSTALL/venv/bin/python — not /opt/AskNexa/venv/... or a Mac path
+
+# 5) Try starting exactly what systemd runs (as your service user)
+sudo -u "$(grep ^User= /etc/systemd/system/asknexa-dev2.service | cut -d= -f2)" \
+  "$INSTALL/venv/bin/uvicorn" app.main:app \
+  --host 0.0.0.0 --port 8081 \
+  --app-dir "$INSTALL/backend"
+```
+
+**Fix A — venv missing or never created (most common for dev2):**
+
+```bash
+cd /opt/AskNexa-dev2
+rm -rf venv
+python3 -m venv venv
+venv/bin/pip install --upgrade pip
+venv/bin/pip install --no-index --find-links=bundle/offline-packages \
+  -r backend/requirements.txt
+test -x venv/bin/uvicorn && echo "fixed" || echo "still broken"
+sudo systemctl daemon-reload
+sudo systemctl restart asknexa-dev2
+sudo systemctl status asknexa-dev2
+```
+
+**Fix B — re-run install.sh with correct service name and port:**
+
+```bash
+cd /opt/AskNexa-dev2
+ASKNEXA_PORT=8081 ASKNEXA_SERVICE_NAME=asknexa-dev2 bash scripts/install.sh
+sudo systemctl restart asknexa-dev2
+```
+
+**Fix C — venv copied from another host or wrong Python version:**
+
+Never copy `venv/` from macOS or another Linux box. Delete and recreate on the target (Fix A).
+
+**Fix D — `User=` in unit file does not exist:**
+
+```bash
+grep ^User= /etc/systemd/system/asknexa-dev2.service
+id dev2    # must succeed; use id -un for a real account
+```
+
+If status is `217/USER` instead of `203/EXEC`, this is the cause.
+
+**Verify after fix:**
+
+```bash
+sudo systemctl status asknexa-dev2
+curl http://localhost:8081/api/health
+sudo journalctl -u asknexa-dev2 -n 30 --no-pager
+```
+
+Expected health response: `{"status":"ok","app":"AskNexa",...}`
 
 ### Chat fails with `[Errno -2] Name or service not known` (HTTP 500)
 
@@ -843,11 +1137,127 @@ Document upload can succeed while chat fails — upload uses **local embeddings 
 - Never use system `pip` directly — always use `venv/bin/pip`
 - `rm -rf venv` and re-run `install.sh` if venv was copied from macOS
 - Install `python3.X-venv` package
+- If `systemctl` shows **203/EXEC**, see [systemd status=203/EXEC](#systemd-status203exec--service-will-not-start-activating-auto-restart) above
+
+### Presentation slides work but narration audio is missing
+
+Narration uses **Piper TTS** (same as Text to Audio), then embeds a `.wav` on each slide via `python-pptx`. Slides can succeed while audio seems missing for several reasons — use the checks below in order.
+
+#### 1) UI — was narrator text actually included?
+
+- In **Slide order**, each card must show **“With narration”**, not “No narration”.
+- Narrator text must be saved on the slide: fill the **Narrator text** field, then click **Add slide** (or **Save slide** when editing). Text left only in the form is **not** sent when you generate.
+- During generation, progress should show:
+  - `Creating narration for slide X of Y…`
+  - `Adding sound to slide X of Y…`
+- If you only see “Adding text to slide…”, no narrator text reached the server.
+
+#### 2) Server — job folder (best place to debug)
+
+Each build is stored under:
+
+```text
+<install-dir>/data/presentations/user_<USER_ID>/jobs/<JOB_ID>/
+```
+
+Examples for dev2:
+
+```text
+/opt/AskNexa-dev2/data/presentations/user_1/jobs/<job-id>/
+├── meta.json
+├── presentation.pptx
+├── slide_001.wav          ← present if TTS ran for slide 1
+├── slide_002.wav
+└── ...
+```
+
+**Find the latest job** after generating:
+
+```bash
+INSTALL=/opt/AskNexa-dev2
+ls -lt "$INSTALL/data/presentations/user_"*/jobs/*/meta.json 2>/dev/null | head -5
+
+JOB_DIR="$INSTALL/data/presentations/user_1/jobs/<paste-job-id-here>"
+cat "$JOB_DIR/meta.json"
+ls -la "$JOB_DIR"
+```
+
+**Interpret `meta.json`:**
+
+| Field | Meaning |
+|-------|---------|
+| `slides_with_narration` | How many slides had narrator text |
+| `audio_files` | WAV files created (e.g. `slide_001.wav`) |
+| `slide_count` | Total slides in the deck |
+
+| What you see | Meaning |
+|--------------|---------|
+| `slides_with_narration: 0` | Narrator text never reached the server — fix UI / Add slide |
+| `slides_with_narration > 0` but no `slide_*.wav` | Piper/TTS failed (check Text to Audio, Piper binary, `models/tts/`) |
+| `slide_*.wav` exist and play with `aplay` / `ffplay` | TTS OK — issue is embed or PowerPoint playback |
+| WAVs OK, see [pptx media check](#3-inspect-the-pptx-package) below | Audio is inside the file; see PowerPoint playback notes |
+
+**Play a generated WAV on the server:**
+
+```bash
+file "$JOB_DIR/slide_001.wav"
+aplay "$JOB_DIR/slide_001.wav"    # or: ffplay -nodisp -autoexit "$JOB_DIR/slide_001.wav"
+```
+
+#### 3) Inspect the `.pptx` package
+
+A `.pptx` is a ZIP file. Embedded audio appears under `ppt/media/`:
+
+```bash
+unzip -l "$JOB_DIR/presentation.pptx" | grep -E 'ppt/media|\.wav'
+```
+
+You should see entries like `ppt/media/media1.wav`. If WAVs exist in the job folder but **not** inside the pptx, embedding failed (report with job id).
+
+```bash
+mkdir -p /tmp/pptx-check && unzip -q "$JOB_DIR/presentation.pptx" -d /tmp/pptx-check
+ls -la /tmp/pptx-check/ppt/media/
+```
+
+#### 4) Text to Audio — isolate Piper
+
+Open **Text to Audio**, paste the same narrator text, and generate. If that fails, presentation narration will fail too. Check **Settings → Admin** for `Text to Audio: OK`, Piper at `models/piper/piper`, and voice files in `models/tts/`.
+
+#### 5) PowerPoint / viewer behaviour (audio embedded but “invisible”)
+
+**Google Drive / Google Slides — not supported for playback**
+
+If you open the `.pptx` from **Google Drive** (preview or “Open with Google Slides”), embedded PowerPoint audio is often **dropped or hidden** during conversion. The WAV files are still inside the original file (your `unzip -l` check proves that), but **Google will not show the speaker icon or play narration**.
+
+**To hear narration:**
+
+1. **Download** the `.pptx` from AskNexa (do not preview in Drive).
+2. Open the downloaded file in **Microsoft PowerPoint** (desktop app — recommended).
+3. In **Normal** view, look for a **speaker/media icon** at the **bottom-right** of each narrated slide.
+4. **Slide Show → From Current Slide**, then **click the icon** to play (AskNexa does not auto-play audio).
+
+**Microsoft PowerPoint desktop** is the supported viewer. LibreOffice Impress and Google Slides have limited or no support for embedded PPTX audio.
+
+**Custom templates:** corporate masters may place large background images or footers over the bottom-right corner. AskNexa places the icon on the **top layer** at the bottom-right, sized ~1″, positioned from the template’s slide dimensions. If it is still hard to see, open in PowerPoint desktop (not Drive) and check that corner in Normal view.
+
+- Optional: **Insert → Audio** on a test slide in PowerPoint to confirm your machine can play audio.
+
+#### 6) Service logs during generation
+
+```bash
+sudo journalctl -u asknexa-dev2 -f
+```
+
+Generate a presentation while this runs. TTS/Piper errors may appear here if narration fails mid-job.
+
+#### 7) Get `job_id` from the browser
+
+In browser DevTools → **Network** → `POST /api/presentations/generate` → response body contains `job_id`. Use that to open the job folder above.
 
 ---
 
 ## Version
 
-This guide applies to **AskNexa v1.1.0**.
+This guide applies to **AskNexa v1.2.0**.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history and [README.md](README.md) for user-facing installation instructions.

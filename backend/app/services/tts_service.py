@@ -16,9 +16,10 @@ from app.core.tts import (
     get_voice,
     job_audio_path,
     normalize_text,
+    narration_unavailable_reason,
     piper_is_available,
     tts_engine_ready,
-    voice_models_available,
+    voice_is_available,
 )
 from app.core.tts import VOICES
 
@@ -35,17 +36,17 @@ def validate_synthesis_request(text: str, voice_id: str, speed: float) -> tuple[
 
     if not piper_is_available():
         raise TtsError(
-            "Piper TTS engine is not installed. Run the AskNexa bundle download script on a Linux machine."
-        )
-
-    if not voice_models_available():
-        raise TtsError(
-            "TTS voice models are missing. Re-run scripts/download_bundle.sh to download Piper voices."
+            "The speech engine is not set up on this server. "
+            "Ask your administrator to run the offline bundle setup."
         )
 
     voice = get_voice(voice_id)
     if not voice:
         raise TtsError(f"Unknown voice: {voice_id}")
+
+    unavailable = narration_unavailable_reason(voice_id)
+    if unavailable:
+        raise TtsError(unavailable)
 
     normalized = normalize_text(text)
     if not normalized:
@@ -63,11 +64,17 @@ def validate_synthesis_request(text: str, voice_id: str, speed: float) -> tuple[
 
 
 def _synthesize_blocking(text: str, voice_id: str, user_id: int, job_id: str, speed: float) -> Path:
+    output_path = job_audio_path(user_id, job_id)
+    output_path.parent.mkdir(parents=True, exist_ok=True)
+    return synthesize_to_file(text, voice_id, output_path, speed)
+
+
+def synthesize_to_file(text: str, voice_id: str, output_path: Path, speed: float) -> Path:
+    """Generate speech audio to a specific file path using Piper."""
     voice = get_voice(voice_id)
     if not voice:
         raise TtsError(f"Unknown voice: {voice_id}")
 
-    output_path = job_audio_path(user_id, job_id)
     output_path.parent.mkdir(parents=True, exist_ok=True)
 
     length_scale = 1.0 / speed
@@ -202,7 +209,7 @@ def list_voice_options() -> list[dict]:
             "label": voice.label,
             "locale": voice.locale,
             "gender": voice.gender,
-            "available": voice.model_path.is_file() and voice.config_path.is_file(),
+            "available": voice_is_available(voice.id),
         }
         for voice in VOICES.values()
     ]

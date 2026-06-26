@@ -2,7 +2,7 @@
 
 **AskNexa** is a fully offline RAG-based AI chatbot for document processing and marketing content generation. It runs on CPU-only Linux servers without a GPU, using local Ollama models and sentence-transformer embeddings.
 
-**Version:** 1.1.0
+**Version:** 1.2.0
 
 ## Features
 
@@ -18,6 +18,7 @@
 - **Admin error visibility** — admins see detailed errors; regular users see success/failure only
 - **Bundled static UI** — works without Node.js on the target server (`backend/static/`)
 - **Text to Audio** — standalone offline speech synthesis (American/British English, male/female voices, downloadable WAV)
+- **Presentation Builder** — build `.pptx` slide decks with optional per-slide narration (Piper TTS), custom template or default black theme
 
 ## Architecture
 
@@ -50,6 +51,7 @@ AskNexa/
 | Embeddings | all-MiniLM-L6-v2 | CPU-friendly sentence embeddings |
 | LLM | Ollama (llama3.2:3b) | Local CPU inference |
 | Text-to-speech | Piper (ONNX) | Offline CPU speech synthesis |
+| Presentations | python-pptx + Piper | Offline `.pptx` generation with optional embedded narration |
 | Auth | JWT + bcrypt | User authentication |
 
 ### Recommended CPU Models (No GPU)
@@ -224,6 +226,30 @@ sudo journalctl -u asknexa -f
 
 Voice preferences are saved in your browser. Requires Piper TTS assets from the offline bundle (`models/piper/` and `models/tts/`).
 
+### Presentation Builder
+
+Build PowerPoint presentations with slide text and optional narration. This feature is **independent of chat** and does not use RAG.
+
+1. Open **Presentations** in the sidebar
+2. **Template (optional)** — upload a `.pptx` with a **Title and Content** slide layout, or skip to use AskNexa's **black slide theme**
+3. **Narration voice (optional)** — choose accent, voice, and speed (same Piper voices as Text to Audio). Only used when you add **Narrator text** to a slide
+4. Fill in **Title**, **Slide text** (one bullet per line), and optional **Narrator text**
+5. Click **Add slide** — repeat for more slides
+6. Reorder slides with **↑ / ↓** in the slide list before generating
+7. Click **Generate Presentation** — wait for progress messages, then **Download Presentation**
+
+**Tips:**
+
+- Narrator text must be saved on each slide (**Add slide** / **Save slide**) before you generate
+- Slide list should show **"With narration"** for slides that include audio
+- **Microsoft PowerPoint (desktop)** is the supported viewer for embedded narration
+- **Google Drive / Google Slides** does not reliably show or play embedded PPTX audio — download the file and open in PowerPoint
+- In PowerPoint, look for a **speaker icon** at the bottom-right of each narrated slide; click it in Slide Show to play (audio does not auto-play)
+
+**Admin:** Settings → **Max slides per presentation** (default 30, range 1–200).
+
+Requires `python-pptx` (installed with backend dependencies). Narration requires Piper TTS (`models/piper/` and `models/tts/`).
+
 ### Chat with Documents (RAG)
 
 1. Click **+ New Chat** for a fresh session
@@ -242,7 +268,8 @@ Voice preferences are saved in your browser. Requires Piper TTS assets from the 
 Admin users can:
 - Add and deactivate users
 - Select the active LLM model
-- View system health, Ollama status, and their own indexed chunk count
+- Set **max slides per presentation** (Presentation Builder limit)
+- View system health, Ollama status, TTS/Piper status, and their own indexed chunk count
 - See detailed error messages (regular users see generic messages only)
 
 Admin users **cannot** see other users' documents, chat sessions, or RAG data.
@@ -275,6 +302,10 @@ After upgrading to v1.0.1+, users must **logout and login again** to receive a n
 | See another user's documents | Upgrade to v1.0.1+; logout/login; hard-refresh browser |
 | See another user's chats after login | Logout fully before switching users; start **New Chat** after login |
 | Admin shows 0 indexed chunks | Re-upload document; check embedding model at `models/embeddings/all-MiniLM-L6-v2/` |
+| Narration missing in presentation | Confirm slide list shows **With narration**; test **Text to Audio**; open `.pptx` in **PowerPoint desktop** (not Google Drive) |
+| No speaker icon in Google Drive | Expected — download `.pptx` and open in Microsoft PowerPoint |
+| `Narration is not available` | Install Piper + voice models (`models/piper/`, `models/tts/`); see DEVELOPER.md |
+| Presentation service won't start after upgrade | Re-run `bash scripts/install.sh` so `python-pptx` is installed in venv |
 
 ---
 
@@ -288,6 +319,9 @@ Environment variables (set in `.env` or systemd service):
 | `ASKNEXA_DEFAULT_LLM_MODEL` | `llama3.2:3b` | Default Ollama model |
 | `ASKNEXA_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama API URL |
 | `ASKNEXA_EMBEDDING_MODEL_PATH` | `models/embeddings/all-MiniLM-L6-v2` | Local embedding model |
+| `ASKNEXA_TTS_ENABLED` | `true` | Enable Text to Audio and presentation narration |
+| `ASKNEXA_PRESENTATION_ENABLED` | `true` | Enable Presentation Builder |
+| `ASKNEXA_PRESENTATION_DEFAULT_MAX_SLIDES` | `30` | Default max slides (admin can override in Settings) |
 
 ---
 
@@ -312,8 +346,10 @@ For major version upgrades (new Python packages or bundle):
 See **[DEVELOPER.md](DEVELOPER.md)** for:
 - Customizing the UI (`backend/static/` and `frontend/`)
 - Customizing the backend (RAG, API, models, marketing templates)
+- **Presentation Builder** — templates, narration, debugging, API
 - Local development setup
 - API reference overview
+- Second-instance (dev2) deployment and systemd troubleshooting
 
 ---
 

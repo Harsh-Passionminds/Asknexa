@@ -179,3 +179,53 @@ class TtsSynthesizeResponse(BaseModel):
     job_id: str
     operation_id: str
     download_url: str
+
+
+class PresentationSlideInput(BaseModel):
+    title: str = ""
+    body: str = ""
+    narrator_text: str = ""
+
+
+class PresentationGenerateRequest(BaseModel):
+    template_id: Optional[str] = None
+    voice_id: str = "en_us_female"
+    speed: float = 1.0
+    slides: list[PresentationSlideInput] = Field(min_length=1)
+
+
+class PresentationGenerateResponse(BaseModel):
+    job_id: str
+    operation_id: str
+    download_url: str
+
+
+class PresentationConfigResponse(BaseModel):
+    enabled: bool
+    max_slides: int
+    max_title_chars: int
+    max_body_chars: int
+    max_narrator_chars: int
+    max_template_mb: int
+    tts_ready: bool
+    narration_unavailable_reason: Optional[str] = None
+    default_voice_id: str
+    min_speed: float
+    max_speed: float
+    default_speed: float
+
+
+class PresentationTemplateUploadResponse(BaseModel):
+    template_id: str
+    filename: str
+    valid: bool
+    message: str
+    layout_name: Optional[str] = None
+
+
+class PresentationSettingsResponse(BaseModel):
+    max_slides: int
+
+
+class PresentationSettingsUpdate(BaseModel):
+    max_slides: int = Field(ge=1, le=200)

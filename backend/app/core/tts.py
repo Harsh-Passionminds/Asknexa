@@ -129,12 +129,59 @@ def read_job_meta(user_id: int, job_id: str) -> dict | None:
 
 def piper_is_available() -> bool:
     binary = settings.tts_piper_binary
-    return binary.is_file() and binary.stat().st_mode & 0o111
+    if not binary.is_file() or binary.stat().st_size == 0:
+        return False
+    if binary.stat().st_mode & 0o111:
+        return True
+    # Some deployments copy the binary without the execute bit; fix in place when possible.
+    try:
+        binary.chmod(binary.stat().st_mode | 0o755)
+    except OSError:
+        return False
+    return bool(binary.stat().st_mode & 0o111)
+
+
+def voice_is_available(voice_id: str) -> bool:
+    voice = get_voice(voice_id)
+    if not voice:
+        return False
+    return voice.model_path.is_file() and voice.config_path.is_file()
+
+
+def any_voice_available() -> bool:
+    return any(voice_is_available(voice.id) for voice in VOICES.values())
 
 
 def voice_models_available() -> bool:
-    return all(voice.model_path.is_file() and voice.config_path.is_file() for voice in VOICES.values())
+    """True when every bundled voice has model files (strict check)."""
+    return all(voice_is_available(voice.id) for voice in VOICES.values())
 
 
 def tts_engine_ready() -> bool:
-    return settings.tts_enabled and piper_is_available() and voice_models_available()
+    """True when narration can run with at least one bundled voice."""
+    return settings.tts_enabled and piper_is_available() and any_voice_available()
+
+
+def narration_unavailable_reason(voice_id: str | None = None) -> str | None:
+    """Return a user-safe reason narration is unavailable, or None if ready."""
+    if not settings.tts_enabled:
+        return "Text to audio is turned off on this server."
+
+    if not piper_is_available():
+        return (
+            "The speech engine is not set up on this server. "
+            "Ask your administrator to run the offline bundle setup."
+        )
+
+    if not any_voice_available():
+        return (
+            "Speech voice files are missing on this server. "
+            "Ask your administrator to run the offline bundle setup."
+        )
+
+    if voice_id and not voice_is_available(voice_id):
+        voice = get_voice(voice_id)
+        label = voice.label if voice else "selected voice"
+        return f"The {label} voice is not available. Try a different accent or voice."
+
+    return None

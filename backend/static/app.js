@@ -10,6 +10,13 @@ let ttsAudioUrl = null;
 let ttsGenerating = false;
 let loggingOut = false;
 let chatIndexedDocs = [];
+let presentationConfig = null;
+let presentationSlides = [];
+let presentationTemplateId = null;
+let presentationTemplateName = null;
+let presentationEditingId = null;
+let presentationGenerating = false;
+let presentationDownloadUrl = null;
 
 const isAdmin = () => user?.role === 'admin';
 
@@ -138,6 +145,7 @@ function showPanel(name) {
   }
   if (name === 'documents') loadDocuments();
   if (name === 'tts') loadTtsPanel();
+  if (name === 'presentations') loadPresentationPanel();
   if (name === 'settings') loadSettings();
 }
 
@@ -169,6 +177,7 @@ function logout() {
     if (sessionList) sessionList.innerHTML = '';
     clearDocumentsUI();
     clearTtsUI();
+    clearPresentationUI();
   } finally {
     loggingOut = false;
   }
@@ -643,6 +652,387 @@ async function generateTts() {
   }
 }
 
+function clearPresentationUI() {
+  presentationConfig = null;
+  presentationSlides = [];
+  presentationTemplateId = null;
+  presentationTemplateName = null;
+  presentationEditingId = null;
+  presentationGenerating = false;
+  if (presentationDownloadUrl) {
+    URL.revokeObjectURL(presentationDownloadUrl);
+    presentationDownloadUrl = null;
+  }
+  setMsg('pres-error', '');
+  setMsg('pres-success', '');
+  byId('pres-result')?.classList.add('hidden');
+  byId('pres-progress')?.classList.add('hidden');
+  byId('pres-template-input') && (byId('pres-template-input').value = '');
+  byId('pres-slide-form')?.reset();
+  byId('pres-cancel-edit-btn')?.classList.add('hidden');
+  byId('pres-template-clear')?.classList.add('hidden');
+  const status = byId('pres-template-status');
+  if (status) {
+    status.textContent = '';
+    status.className = 'pres-template-status';
+  }
+  renderPresentationSlideList();
+  updatePresentationNarratorCount();
+}
+
+function loadPresentationPreferences() {
+  const prefs = JSON.parse(localStorage.getItem('asknexa_pres_prefs') || '{}');
+  if (prefs.accent && byId('pres-accent')) byId('pres-accent').value = prefs.accent;
+  if (prefs.gender && byId('pres-gender')) byId('pres-gender').value = prefs.gender;
+  if (prefs.speed && byId('pres-speed')) {
+    byId('pres-speed').value = prefs.speed;
+    const speedValue = byId('pres-speed-value');
+    if (speedValue) speedValue.textContent = Number(prefs.speed).toFixed(2);
+  }
+}
+
+function savePresentationPreferences() {
+  localStorage.setItem('asknexa_pres_prefs', JSON.stringify({
+    accent: byId('pres-accent')?.value,
+    gender: byId('pres-gender')?.value,
+    speed: byId('pres-speed')?.value,
+  }));
+}
+
+function updatePresentationNarratorCount() {
+  const text = byId('pres-slide-narrator')?.value || '';
+  const current = byId('pres-narrator-current');
+  if (current) current.textContent = String(text.length);
+  const maxEl = byId('pres-narrator-max');
+  if (maxEl && presentationConfig) maxEl.textContent = String(presentationConfig.max_narrator_chars);
+}
+
+function resetPresentationSlideForm() {
+  byId('pres-slide-title') && (byId('pres-slide-title').value = '');
+  byId('pres-slide-body') && (byId('pres-slide-body').value = '');
+  byId('pres-slide-narrator') && (byId('pres-slide-narrator').value = '');
+  presentationEditingId = null;
+  byId('pres-cancel-edit-btn')?.classList.add('hidden');
+  const addBtn = byId('pres-add-slide-btn');
+  if (addBtn) addBtn.textContent = 'Add slide';
+  updatePresentationNarratorCount();
+}
+
+function renderPresentationSlideList() {
+  const list = byId('pres-slide-list');
+  const countEl = byId('pres-slide-count');
+  const maxEl = byId('pres-slide-max');
+  if (countEl) countEl.textContent = String(presentationSlides.length);
+  if (maxEl && presentationConfig) maxEl.textContent = String(presentationConfig.max_slides);
+  if (!list) return;
+
+  if (!presentationSlides.length) {
+    list.innerHTML = '<div class="empty">No slides added yet. Fill in the form above and click Add slide.</div>';
+    return;
+  }
+
+  list.innerHTML = presentationSlides.map((slide, index) => {
+    const title = slide.title || '(No title)';
+    const bodyPreview = (slide.body || '').split('\n').filter(Boolean).slice(0, 2).join(' · ') || 'No slide text';
+    const narratorLabel = slide.narrator_text ? 'With narration' : 'No narration';
+    return `<div class="pres-slide-card" data-slide-id="${slide.id}">
+      <div class="pres-slide-card-header">
+        <div>
+          <div class="pres-slide-card-title">${index + 1}. ${esc(title)}</div>
+          <div class="pres-slide-card-meta">${esc(bodyPreview)} · ${narratorLabel}</div>
+        </div>
+        <div class="pres-slide-card-actions">
+          <button type="button" class="btn-secondary" data-pres-move="up" data-slide-id="${slide.id}" ${index === 0 ? 'disabled' : ''}>↑</button>
+          <button type="button" class="btn-secondary" data-pres-move="down" data-slide-id="${slide.id}" ${index === presentationSlides.length - 1 ? 'disabled' : ''}>↓</button>
+          <button type="button" class="btn-secondary" data-pres-edit="${slide.id}">Edit</button>
+          <button type="button" class="btn-secondary" data-pres-delete="${slide.id}">Delete</button>
+        </div>
+      </div>
+    </div>`;
+  }).join('');
+
+  list.querySelectorAll('[data-pres-move]').forEach((btn) => {
+    btn.addEventListener('click', () => movePresentationSlide(btn.dataset.slideId, btn.dataset.presMove));
+  });
+  list.querySelectorAll('[data-pres-edit]').forEach((btn) => {
+    btn.addEventListener('click', () => editPresentationSlide(btn.dataset.presEdit));
+  });
+  list.querySelectorAll('[data-pres-delete]').forEach((btn) => {
+    btn.addEventListener('click', () => deletePresentationSlide(btn.dataset.presDelete));
+  });
+}
+
+function movePresentationSlide(slideId, direction) {
+  const index = presentationSlides.findIndex((slide) => slide.id === slideId);
+  if (index < 0) return;
+  const target = direction === 'up' ? index - 1 : index + 1;
+  if (target < 0 || target >= presentationSlides.length) return;
+  const updated = [...presentationSlides];
+  [updated[index], updated[target]] = [updated[target], updated[index]];
+  presentationSlides = updated;
+  renderPresentationSlideList();
+}
+
+function editPresentationSlide(slideId) {
+  const slide = presentationSlides.find((item) => item.id === slideId);
+  if (!slide) return;
+  presentationEditingId = slideId;
+  byId('pres-slide-title') && (byId('pres-slide-title').value = slide.title || '');
+  byId('pres-slide-body') && (byId('pres-slide-body').value = slide.body || '');
+  byId('pres-slide-narrator') && (byId('pres-slide-narrator').value = slide.narrator_text || '');
+  byId('pres-cancel-edit-btn')?.classList.remove('hidden');
+  const addBtn = byId('pres-add-slide-btn');
+  if (addBtn) addBtn.textContent = 'Save slide';
+  updatePresentationNarratorCount();
+  byId('pres-slide-title')?.focus();
+}
+
+function deletePresentationSlide(slideId) {
+  presentationSlides = presentationSlides.filter((slide) => slide.id !== slideId);
+  if (presentationEditingId === slideId) resetPresentationSlideForm();
+  renderPresentationSlideList();
+}
+
+function addOrUpdatePresentationSlide(e) {
+  e.preventDefault();
+  setMsg('pres-error', '');
+
+  const title = byId('pres-slide-title')?.value || '';
+  const body = byId('pres-slide-body')?.value || '';
+  const narrator_text = byId('pres-slide-narrator')?.value || '';
+
+  if (!title.trim() && !body.trim()) {
+    setMsg('pres-error', 'Please enter a title or slide text.');
+    return;
+  }
+
+  const maxSlides = presentationConfig?.max_slides || 30;
+  if (!presentationEditingId && presentationSlides.length >= maxSlides) {
+    setMsg('pres-error', `You can add up to ${maxSlides} slides.`);
+    return;
+  }
+
+  if (presentationEditingId) {
+    presentationSlides = presentationSlides.map((slide) =>
+      slide.id === presentationEditingId
+        ? { ...slide, title, body, narrator_text }
+        : slide
+    );
+    setMsg('pres-success', 'Slide updated.');
+  } else {
+    presentationSlides.push({
+      id: `slide-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+      title,
+      body,
+      narrator_text,
+    });
+    setMsg('pres-success', 'Slide added.');
+  }
+
+  resetPresentationSlideForm();
+  renderPresentationSlideList();
+}
+
+async function uploadPresentationTemplate(file) {
+  setMsg('pres-error', '');
+  const status = byId('pres-template-status');
+  if (status) {
+    status.textContent = 'Checking your template...';
+    status.className = 'pres-template-status';
+  }
+
+  const formData = new FormData();
+  formData.append('file', file);
+
+  try {
+    const res = await fetch(`${API}/presentations/templates/upload`, {
+      method: 'POST',
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: formData,
+      cache: 'no-store',
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(formatError(payload.detail));
+
+    presentationTemplateId = payload.template_id;
+    presentationTemplateName = payload.filename;
+    if (status) {
+      status.textContent = payload.message || 'Your template looks good.';
+      status.className = 'pres-template-status ok';
+    }
+    byId('pres-template-clear')?.classList.remove('hidden');
+    setMsg('pres-success', 'Template uploaded successfully.');
+  } catch (err) {
+    presentationTemplateId = null;
+    presentationTemplateName = null;
+    if (status) {
+      status.textContent = userErrorMessage(err, 'Could not use this template.');
+      status.className = 'pres-template-status';
+    }
+    setMsg('pres-error', userErrorMessage(err, 'Could not use this template.'));
+  }
+}
+
+function clearPresentationTemplate() {
+  presentationTemplateId = null;
+  presentationTemplateName = null;
+  byId('pres-template-input') && (byId('pres-template-input').value = '');
+  byId('pres-template-clear')?.classList.add('hidden');
+  const status = byId('pres-template-status');
+  if (status) {
+    status.textContent = 'No template uploaded. A black slide design will be used.';
+    status.className = 'pres-template-status';
+  }
+}
+
+async function loadPresentationPanel() {
+  setMsg('pres-error', '');
+  setMsg('pres-success', '');
+  loadPresentationPreferences();
+
+  try {
+    presentationConfig = await api('/presentations/config');
+    updatePresentationNarratorCount();
+    renderPresentationSlideList();
+
+    const speedEl = byId('pres-speed');
+    if (speedEl && presentationConfig) {
+      speedEl.min = String(presentationConfig.min_speed);
+      speedEl.max = String(presentationConfig.max_speed);
+      if (!byId('pres-speed').value) {
+        byId('pres-speed').value = String(presentationConfig.default_speed);
+      }
+    }
+
+    const disabledWarning = byId('pres-disabled-warning');
+    const generateBtn = byId('pres-generate-btn');
+    if (!presentationConfig?.enabled) {
+      disabledWarning?.classList.remove('hidden');
+      if (disabledWarning) disabledWarning.textContent = 'Presentation builder is turned off on this server.';
+      if (generateBtn) generateBtn.disabled = true;
+    } else {
+      disabledWarning?.classList.add('hidden');
+      if (generateBtn) generateBtn.disabled = presentationGenerating;
+    }
+
+    const ttsWarning = byId('pres-tts-warning');
+    if (ttsWarning) {
+      const reason = presentationConfig?.narration_unavailable_reason;
+      if (reason) {
+        ttsWarning.classList.remove('hidden');
+        ttsWarning.textContent = `${reason} You can still build slides without narrator text.`;
+      } else {
+        ttsWarning.classList.add('hidden');
+      }
+    }
+
+    const status = byId('pres-template-status');
+    if (status && !presentationTemplateId) {
+      status.textContent = 'No template uploaded. A black slide design will be used.';
+    } else if (status && presentationTemplateName) {
+      status.textContent = `Using template: ${presentationTemplateName}`;
+      status.className = 'pres-template-status ok';
+      byId('pres-template-clear')?.classList.remove('hidden');
+    }
+  } catch (err) {
+    setMsg('pres-error', userErrorMessage(err, 'Could not load presentation settings'));
+  }
+}
+
+async function generatePresentation() {
+  if (presentationGenerating) return;
+  setMsg('pres-error', '');
+  setMsg('pres-success', '');
+  byId('pres-result')?.classList.add('hidden');
+  savePresentationPreferences();
+
+  if (!presentationSlides.length) {
+    setMsg('pres-error', 'Please add at least one slide.');
+    return;
+  }
+
+  const accent = byId('pres-accent')?.value || 'en-US';
+  const gender = byId('pres-gender')?.value || 'female';
+  const speed = Number(byId('pres-speed')?.value || 1);
+  const voiceId = voiceIdFromPrefs(accent, gender);
+
+  presentationGenerating = true;
+  const generateBtn = byId('pres-generate-btn');
+  if (generateBtn) generateBtn.disabled = true;
+  showProgress('pres-progress', 5, 'Starting...', true);
+
+  try {
+    const res = await api('/presentations/generate', {
+      method: 'POST',
+      body: JSON.stringify({
+        template_id: presentationTemplateId,
+        voice_id: voiceId,
+        speed,
+        slides: presentationSlides.map((slide) => ({
+          title: slide.title,
+          body: slide.body,
+          narrator_text: slide.narrator_text || '',
+        })),
+      }),
+    });
+    const result = await trackProgress(res.operation_id, 'pres-progress');
+    if (!result?.success) {
+      throw new Error(result?.error || 'Presentation generation failed');
+    }
+
+    const downloadPath = res.download_url.startsWith('/api/')
+      ? res.download_url
+      : `${API}${res.download_url}`;
+    const fileRes = await fetch(downloadPath, {
+      headers: { Authorization: `Bearer ${token}` },
+      cache: 'no-store',
+    });
+    if (!fileRes.ok) throw new Error('Could not download your presentation');
+
+    const blob = await fileRes.blob();
+    if (presentationDownloadUrl) URL.revokeObjectURL(presentationDownloadUrl);
+    presentationDownloadUrl = URL.createObjectURL(blob);
+
+    const downloadLink = byId('pres-download-link');
+    if (downloadLink) {
+      downloadLink.href = presentationDownloadUrl;
+      downloadLink.download = 'presentation.pptx';
+    }
+
+    byId('pres-result')?.classList.remove('hidden');
+    setMsg('pres-success', 'Your presentation is ready. Download the file below.');
+    showProgress('pres-progress', 100, 'Complete', true);
+  } catch (err) {
+    setMsg('pres-error', userErrorMessage(err, 'Presentation generation failed'));
+    byId('pres-progress')?.classList.add('hidden');
+  } finally {
+    presentationGenerating = false;
+    if (generateBtn) generateBtn.disabled = !presentationConfig?.enabled;
+  }
+}
+
+async function savePresentationMaxSlides() {
+  const input = byId('pres-max-slides-input');
+  const value = Number(input?.value || 0);
+  if (!value || value < 1 || value > 200) {
+    setMsg('admin-error', 'Enter a number between 1 and 200.');
+    return;
+  }
+  showProgress('admin-progress', 50, 'Saving presentation settings...');
+  try {
+    await api('/admin/presentation-settings', {
+      method: 'PUT',
+      body: JSON.stringify({ max_slides: value }),
+    });
+    showProgress('admin-progress', 100, 'Presentation settings saved');
+    setMsg('admin-success', 'Presentation slide limit updated.');
+    if (presentationConfig) presentationConfig.max_slides = value;
+    renderPresentationSlideList();
+  } catch (ex) {
+    setMsg('admin-error', userErrorMessage(ex, 'Could not save presentation settings'));
+  }
+}
+
 async function loadSettings() {
   const settingsUsername = byId('settings-username');
   if (settingsUsername && user) settingsUsername.textContent = user.username;
@@ -710,10 +1100,11 @@ async function loadAdmin() {
   if (!isAdmin()) return;
   setMsg('admin-error', '');
   setMsg('admin-success', '');
-  const [users, models, health] = await Promise.all([
+  const [users, models, health, presSettings] = await Promise.all([
     api('/admin/users'),
     api('/admin/models'),
     api('/admin/health'),
+    api('/admin/presentation-settings'),
   ]);
   const healthInfo = byId('health-info');
   if (healthInfo) {
@@ -721,6 +1112,9 @@ async function loadAdmin() {
       `<p>Version: ${health.asknexa_version}</p>
        <p>Ollama: ${health.ollama_reachable ? 'OK' : 'Not reachable'}</p>
        <p>Text to Audio: ${health.tts_engine_ready ? 'OK' : 'Not ready'}</p>
+       ${health.tts_unavailable_reason ? `<p>TTS note: ${esc(health.tts_unavailable_reason)}</p>` : ''}
+       <p>Piper engine: ${health.tts_piper_installed ? 'Found' : 'Missing'}</p>
+       <p>Voice models: ${health.tts_voices_available ? 'Available' : 'Missing'}</p>
        <p>Indexed chunks: ${health.indexed_chunks ?? 0}</p>`;
   }
   const sel = byId('model-select');
@@ -729,6 +1123,8 @@ async function loadAdmin() {
       `<option value="${m}" ${m === models.active_llm_model ? 'selected' : ''}>${m}</option>`
     ).join('');
   }
+  const presMaxInput = byId('pres-max-slides-input');
+  if (presMaxInput && presSettings) presMaxInput.value = String(presSettings.max_slides);
   const userTable = byId('user-table');
   if (userTable) {
     userTable.innerHTML = users.map((u) => {
@@ -886,6 +1282,24 @@ function bindEvents() {
   byId('tts-accent')?.addEventListener('change', saveTtsPreferences);
   byId('tts-gender')?.addEventListener('change', saveTtsPreferences);
   byId('tts-speed')?.addEventListener('change', saveTtsPreferences);
+  byId('pres-slide-form')?.addEventListener('submit', addOrUpdatePresentationSlide);
+  byId('pres-cancel-edit-btn')?.addEventListener('click', resetPresentationSlideForm);
+  byId('pres-slide-narrator')?.addEventListener('input', updatePresentationNarratorCount);
+  byId('pres-template-input')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (file) uploadPresentationTemplate(file);
+    e.target.value = '';
+  });
+  byId('pres-template-clear')?.addEventListener('click', clearPresentationTemplate);
+  byId('pres-generate-btn')?.addEventListener('click', generatePresentation);
+  byId('pres-max-slides-save')?.addEventListener('click', savePresentationMaxSlides);
+  byId('pres-accent')?.addEventListener('change', savePresentationPreferences);
+  byId('pres-gender')?.addEventListener('change', savePresentationPreferences);
+  byId('pres-speed')?.addEventListener('input', (e) => {
+    const speedValue = byId('pres-speed-value');
+    if (speedValue) speedValue.textContent = Number(e.target.value).toFixed(2);
+  });
+  byId('pres-speed')?.addEventListener('change', savePresentationPreferences);
 }
 
 renderPasswordRequirements('pwd-requirements', 'settings-password-requirements', 'admin-password-requirements');

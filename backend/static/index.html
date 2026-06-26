@@ -47,6 +47,7 @@
         <button type="button" data-panel="chat" class="active">Chat</button>
         <button type="button" data-panel="documents">Documents</button>
         <button type="button" data-panel="tts">Text to Audio</button>
+        <button type="button" data-panel="presentations">Presentations</button>
       </div>
       <button type="button" id="new-chat-btn" class="btn-primary sidebar-new-chat">+ New Chat</button>
       <div id="session-list" class="sessions"></div>
@@ -153,6 +154,84 @@
           </div>
         </div>
       </div>
+      <div id="panel-presentations" class="panel">
+        <div class="panel-scroll pres-panel">
+          <h2 style="margin-bottom:0.5rem">Presentation Builder</h2>
+          <p class="pres-intro">Build a slide deck with your text and optional narration. If you do not upload a template, AskNexa uses a black slide design.</p>
+          <div id="pres-disabled-warning" class="pres-warning hidden"></div>
+          <div class="pres-section">
+            <h3>Template (optional)</h3>
+            <p class="pres-note">Upload a .pptx file with a title and content layout. Otherwise a black template is used.</p>
+            <input type="file" id="pres-template-input" accept=".pptx" />
+            <div id="pres-template-status" class="pres-template-status"></div>
+            <button type="button" id="pres-template-clear" class="btn-link hidden">Remove template</button>
+          </div>
+          <div class="pres-section">
+            <h3>Narration voice (optional)</h3>
+            <p class="pres-note">Only used for slides where you add narrator text below.</p>
+            <div id="pres-tts-warning" class="pres-warning hidden"></div>
+            <div class="tts-controls">
+              <div class="form-group">
+                <label for="pres-accent">Accent</label>
+                <select id="pres-accent">
+                  <option value="en-US">American English</option>
+                  <option value="en-GB">British English</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="pres-gender">Voice</label>
+                <select id="pres-gender">
+                  <option value="female">Female</option>
+                  <option value="male">Male</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="pres-speed">Speed: <span id="pres-speed-value">1.0</span>x</label>
+                <input type="range" id="pres-speed" min="0.75" max="1.25" step="0.05" value="1.0" />
+              </div>
+            </div>
+          </div>
+          <div class="pres-section">
+            <h3>Slide details</h3>
+            <form id="pres-slide-form">
+              <div class="form-group">
+                <label for="pres-slide-title">Title</label>
+                <input id="pres-slide-title" type="text" placeholder="Slide title" />
+              </div>
+              <div class="form-group">
+                <label for="pres-slide-body">Slide text</label>
+                <textarea id="pres-slide-body" rows="5" placeholder="One bullet per line"></textarea>
+              </div>
+              <div class="form-group">
+                <label for="pres-slide-narrator">Narrator text (optional)</label>
+                <textarea id="pres-slide-narrator" rows="4" placeholder="Spoken narration for this slide (optional)"></textarea>
+                <div class="pres-char-count"><span id="pres-narrator-current">0</span> / <span id="pres-narrator-max">3000</span> characters</div>
+              </div>
+              <div class="pres-slide-actions">
+                <button type="submit" id="pres-add-slide-btn" class="btn-secondary">Add slide</button>
+                <button type="button" id="pres-cancel-edit-btn" class="btn-link hidden">Cancel edit</button>
+              </div>
+            </form>
+            <div class="pres-slide-count">Slides added: <span id="pres-slide-count">0</span> / <span id="pres-slide-max">30</span></div>
+          </div>
+          <div class="pres-section">
+            <h3>Slide order</h3>
+            <p class="pres-note">Reorder slides before generating your presentation.</p>
+            <div id="pres-slide-list" class="pres-slide-list">
+              <div class="empty">No slides added yet. Fill in the form above and click Add slide.</div>
+            </div>
+          </div>
+          <div class="pres-actions">
+            <button type="button" id="pres-generate-btn" class="btn-primary">Generate Presentation</button>
+          </div>
+          <div id="pres-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
+          <div id="pres-error" class="error"></div>
+          <div id="pres-success" class="success"></div>
+          <div id="pres-result" class="pres-result hidden">
+            <a id="pres-download-link" class="btn-secondary" href="#" download="presentation.pptx">Download Presentation</a>
+          </div>
+        </div>
+      </div>
       <div id="panel-settings" class="panel">
         <div class="panel-scroll">
           <h2 style="margin-bottom:1rem">Settings</h2>
@@ -185,6 +264,14 @@
             <div id="health-info" class="settings-health"></div>
             <h3 style="margin-bottom:0.5rem">LLM Model</h3>
             <select id="model-select" style="max-width:300px;margin-bottom:1.5rem"></select>
+            <h3 style="margin-bottom:0.5rem">Presentation Builder</h3>
+            <div class="pres-admin-setting">
+              <label for="pres-max-slides-input">Max slides per presentation</label>
+              <div class="pres-admin-row">
+                <input id="pres-max-slides-input" type="number" min="1" max="200" style="max-width:100px" />
+                <button type="button" id="pres-max-slides-save" class="btn-secondary">Save</button>
+              </div>
+            </div>
             <div id="admin-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
             <h3 style="margin-bottom:0.5rem">Add User</h3>
             <form id="add-user-form" class="add-user-form">
@@ -202,6 +289,6 @@
       </div>
     </main>
   </div>
-  <script src="/app.js?v=1.1.4"></script>
+  <script src="/app.js?v=1.1.6"></script>
 </body>
 </html>

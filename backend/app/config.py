@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASKNEXA_", env_file=".env")
 
     app_name: str = "AskNexa"
-    app_version: str = "1.1.0"
+    app_version: str = "1.2.0"
     secret_key: str = "asknexa-change-me-in-production-use-openssl-rand"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 480
@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     tts_output_format: str = "wav"
     tts_timeout_seconds: int = 600
     tts_job_ttl_hours: int = 24
+
+    # Presentation builder (offline, python-pptx + optional Piper audio)
+    presentation_enabled: bool = True
+    presentation_dir: Path = INSTALL_ROOT / "data" / "presentations"
+    presentation_max_template_mb: int = 25
+    presentation_default_max_slides: int = 30
+    presentation_max_title_chars: int = 200
+    presentation_max_body_chars: int = 4000
+    presentation_title_font_pt: int = 32
+    presentation_body_font_pt: int = 18
+    presentation_job_ttl_hours: int = 24
 
 
 @lru_cache

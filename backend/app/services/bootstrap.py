@@ -37,5 +37,6 @@ async def bootstrap_settings(db: AsyncSession) -> None:
     app_settings = AppSettings(
         id=1,
         active_llm_model=settings.default_llm_model,
+        max_presentation_slides=settings.presentation_default_max_slides,
     )
     db.add(app_settings)

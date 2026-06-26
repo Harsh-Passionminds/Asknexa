@@ -13,8 +13,9 @@ from app.core.auth import get_current_admin, hash_password, sanitize_error_for_u
 from app.core.password_policy import password_strength_error, validate_password_strength
 from app.database import get_db
 from app.models.orm import AppSettings, User
-from app.schemas import ModelSettingsResponse, ModelSettingsUpdate, AdminResetPasswordRequest, UserCreateRequest, UserResponse
+from app.schemas import ModelSettingsResponse, ModelSettingsUpdate, AdminResetPasswordRequest, UserCreateRequest, UserResponse, PresentationSettingsResponse, PresentationSettingsUpdate
 from app.services.llm import ollama_service
+from app.services.presentation_service import get_max_presentation_slides
 
 router = APIRouter(prefix="/admin", tags=["AskNexa Admin"])
 settings = get_settings()
@@ -150,6 +151,38 @@ async def update_model_settings(
     )
 
 
+@router.get("/presentation-settings", response_model=PresentationSettingsResponse)
+async def get_presentation_settings(
+    admin: Annotated[User, Depends(get_current_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Get presentation builder limits (admin only)."""
+    max_slides = await get_max_presentation_slides(db)
+    return PresentationSettingsResponse(max_slides=max_slides)
+
+
+@router.put("/presentation-settings", response_model=PresentationSettingsResponse)
+async def update_presentation_settings(
+    request: PresentationSettingsUpdate,
+    admin: Annotated[User, Depends(get_current_admin)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+):
+    """Update presentation builder limits (admin only)."""
+    result = await db.execute(select(AppSettings).where(AppSettings.id == 1))
+    app_settings = result.scalar_one_or_none()
+    if not app_settings:
+        app_settings = AppSettings(
+            id=1,
+            active_llm_model=settings.default_llm_model,
+            max_presentation_slides=request.max_slides,
+        )
+        db.add(app_settings)
+    else:
+        app_settings.max_presentation_slides = request.max_slides
+
+    return PresentationSettingsResponse(max_slides=request.max_slides)
+
+
 @router.get("/health")
 async def system_health(
     admin: Annotated[User, Depends(get_current_admin)],
@@ -157,7 +190,7 @@ async def system_health(
     """Check AskNexa system health (admin only, shows detailed status)."""
     ollama_ok = await ollama_service.health_check()
     from app.services.vector_store import get_indexed_chunk_count
-    from app.core.tts import tts_engine_ready
+    from app.core.tts import any_voice_available, narration_unavailable_reason, piper_is_available, tts_engine_ready
 
     return {
         "asknexa_version": settings.app_version,
@@ -165,5 +198,8 @@ async def system_health(
         "ollama_url": settings.ollama_base_url,
         "default_model": settings.default_llm_model,
         "tts_engine_ready": tts_engine_ready(),
+        "tts_piper_installed": piper_is_available(),
+        "tts_voices_available": any_voice_available(),
+        "tts_unavailable_reason": narration_unavailable_reason(),
         "indexed_chunks": get_indexed_chunk_count(admin.id),
     }
