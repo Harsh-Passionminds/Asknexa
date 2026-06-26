@@ -289,6 +289,40 @@ async function loadMessages() {
   box.scrollTop = box.scrollHeight;
 }
 
+function thinkingBubbleHtml(steps, current) {
+  const completed = (steps || []).map((step) => `<li class="done">${esc(step)}</li>`).join('');
+  const active = current ? `<li class="active">${esc(current)}</li>` : '';
+  return `<div class="msg assistant thinking" id="chat-thinking">
+    <div class="thinking-title">Working on your answer…</div>
+    <ul class="thinking-steps">${completed}${active}</ul>
+  </div>`;
+}
+
+function updateThinkingBubble(steps, current) {
+  const el = byId('chat-thinking');
+  if (!el) return;
+  el.outerHTML = thinkingBubbleHtml(steps, current);
+}
+
+function removeThinkingBubble() {
+  byId('chat-thinking')?.remove();
+}
+
+async function trackChatProgress(opId) {
+  for (let i = 0; i < 600; i++) {
+    await new Promise((r) => setTimeout(r, 500));
+    try {
+      const data = await api(`/progress/${opId}/status`);
+      updateThinkingBubble(data.steps, data.message);
+      showProgress('chat-progress', data.progress, data.message);
+      if (data.done) return data;
+    } catch {
+      break;
+    }
+  }
+  return { done: true, success: false, error: 'Progress tracking timed out' };
+}
+
 async function sendChat() {
   const input = byId('chat-input');
   const msg = input?.value.trim();
@@ -304,19 +338,46 @@ async function sendChat() {
     }
   }
   setMsg('chat-error', '');
-  showProgress('chat-progress', 30, useRag ? 'Searching documents and generating response...' : 'Generating response...');
+  const includeSuggested = byId('include-suggested')?.checked ?? true;
+  const showSources = byId('show-sources')?.checked ?? true;
+  showProgress('chat-progress', 5, 'Starting…');
+
+  const box = byId('chat-messages');
+  const empty = box?.querySelector('.empty');
+  if (empty) empty.remove();
+  if (box) {
+    box.insertAdjacentHTML('beforeend', `<div class="msg user">${esc(msg)}</div>`);
+    box.insertAdjacentHTML('beforeend', thinkingBubbleHtml([], 'Reading your question…'));
+    box.scrollTop = box.scrollHeight;
+  }
+
   try {
-    const payload = { message: msg, session_id: activeSession, use_rag: useRag };
+    const payload = {
+      message: msg,
+      session_id: activeSession,
+      use_rag: useRag,
+      include_suggested_content: includeSuggested,
+      show_sources: showSources,
+    };
     if (useRag && documentIds) payload.document_ids = documentIds;
-    const res = await api('/chat/send', {
+    const start = await api('/chat/send', {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    const progress = await trackChatProgress(start.operation_id);
+    removeThinkingBubble();
+
+    if (!progress.success) {
+      throw new Error(progress.error || 'Failed to get response');
+    }
+
+    const res = progress.result;
     activeSession = res.session_id;
     await loadSessions();
     await loadMessages();
     showProgress('chat-progress', 100, 'Done');
   } catch (e) {
+    removeThinkingBubble();
     setMsg('chat-error', userErrorMessage(e, 'Failed to get response'));
     showProgress('chat-progress', 0, '');
   }
@@ -333,9 +394,35 @@ async function loadDocuments() {
         <span class="badge ${d.status}">${d.status}</span>
         ${d.chunk_count > 0 ? `<span style="color:var(--muted);font-size:0.75rem"> (${d.chunk_count} chunks)</span>` : ''}
       </span>
-      <button type="button" class="btn-secondary" onclick="deleteDoc(${d.id})">Delete</button>
+      <div class="doc-item-actions">
+        <button type="button" class="btn-secondary" onclick="reindexDoc(${d.id})" ${d.status === 'processing' ? 'disabled' : ''}>Re-index</button>
+        <button type="button" class="btn-secondary" onclick="deleteDoc(${d.id})">Delete</button>
+      </div>
     </div>`
   ).join('') : '<div class="empty">No documents uploaded</div>';
+}
+
+async function reindexDoc(id) {
+  setMsg('doc-error', '');
+  setMsg('doc-success', '');
+  showProgress('doc-progress', 5, 'Starting re-index...', true);
+  try {
+    const res = await api(`/documents/${id}/reindex`, { method: 'POST' });
+    const result = await trackProgress(res.operation_id, 'doc-progress');
+    await loadDocuments();
+    await loadChatDocuments();
+
+    if (result?.success) {
+      setMsg('doc-success', '✓ Document re-indexed with latest section-aware indexing.');
+      showProgress('doc-progress', 100, 'Complete', true);
+    } else {
+      const errText = isAdmin() ? (result?.error || 'Re-indexing failed') : 'Document re-indexing failed';
+      setMsg('doc-error', errText);
+    }
+  } catch (e) {
+    setMsg('doc-error', userErrorMessage(e, 'Re-index failed'));
+    byId('doc-progress')?.classList.add('hidden');
+  }
 }
 
 async function uploadDoc(file) {

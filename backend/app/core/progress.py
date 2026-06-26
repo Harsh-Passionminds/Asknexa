@@ -16,9 +16,11 @@ class OperationState:
     operation_id: str
     progress: float = 0.0
     message: str = "Starting..."
+    steps: list[str] = field(default_factory=list)
     done: bool = False
     success: bool | None = None
     error: str | None = None
+    result: dict | None = None
     subscribers: list[asyncio.Queue] = field(default_factory=list)
 
 
@@ -45,24 +47,36 @@ class ProgressTracker:
         done: bool = False,
         success: bool | None = None,
         error: str | None = None,
+        result: dict | None = None,
     ) -> None:
         """Update progress and notify all subscribers."""
         state = self._operations.get(operation_id)
         if not state:
             return
+
+        if state.message and state.message != message and state.message not in state.steps:
+            state.steps.append(state.message)
+
         state.progress = min(max(progress, 0.0), 100.0)
         state.message = message
         state.done = done
         state.success = success
         state.error = error
+        if result is not None:
+            state.result = result
+
+        if done and message and message not in state.steps:
+            state.steps.append(message)
 
         event = ProgressEvent(
             operation_id=operation_id,
             progress=state.progress,
             message=state.message,
+            steps=list(state.steps),
             done=state.done,
             success=state.success,
             error=state.error,
+            result=state.result,
         )
         for queue in state.subscribers:
             await queue.put(event)

@@ -5,6 +5,25 @@ All notable changes to AskNexa are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Section-aware document preprocessing** — DOCX headings, PDF/text heuristics, section-first chunking with TOC cache (`section_index` on documents)
+- **Synthesis pipeline** for presentations, brochures, website content: map sections → harvest verified facts → compose grounded output → optional suggested enhancement layer
+- **Hybrid retrieval** — semantic search with keyword/section boosting for product names and section titles
+- **Per-section retrieval** during synthesis (configurable chunks per section)
+- **Fact verification** — removes document claims whose quotes cannot be matched to source chunks
+- Chat options: **Add suggested content** and **Show sources**
+- API: `GET /documents/{id}/outline` — section map and keywords for indexed documents
+- API: `POST /documents/{id}/reindex` — re-index existing file with latest pipeline (no re-upload)
+- Chat response fields: `synthesis_mode`, `coverage_report`
+
+### Changed
+
+- RAG Q&A uses lower temperature (0.2) and stricter grounded prompts
+- Re-upload existing documents recommended to populate section index and enriched chunk metadata
+
 ## [1.1.0] - 2026-06-20
 
 ### Added

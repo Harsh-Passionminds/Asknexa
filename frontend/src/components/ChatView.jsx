@@ -5,6 +5,22 @@ import { useState, useRef, useEffect } from 'react';
 import { chat, documents, isAdmin } from '../api';
 import ProgressBar from './ProgressBar';
 
+function ThinkingMessage({ steps, current }) {
+  return (
+    <div className="message assistant thinking">
+      <div className="thinking-title">Working on your answer…</div>
+      <ul className="thinking-steps">
+        {(steps || []).map((step, index) => (
+          <li key={`${step}-${index}`} className="done">
+            {step}
+          </li>
+        ))}
+        {current ? <li className="active">{current}</li> : null}
+      </ul>
+    </div>
+  );
+}
+
 export default function ChatView({ sessionId, onSessionChange }) {
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
@@ -13,8 +29,11 @@ export default function ChatView({ sessionId, onSessionChange }) {
   const [progressMsg, setProgressMsg] = useState('');
   const [error, setError] = useState('');
   const [useRag, setUseRag] = useState(true);
+  const [includeSuggested, setIncludeSuggested] = useState(true);
+  const [showSources, setShowSources] = useState(true);
   const [indexedDocs, setIndexedDocs] = useState([]);
   const [selectedDocIds, setSelectedDocIds] = useState(new Set());
+  const [thinking, setThinking] = useState(null);
   const bottomRef = useRef(null);
 
   useEffect(() => {
@@ -31,7 +50,7 @@ export default function ChatView({ sessionId, onSessionChange }) {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages]);
+  }, [messages, thinking]);
 
   const loadIndexedDocs = async () => {
     try {
@@ -84,17 +103,33 @@ export default function ChatView({ sessionId, onSessionChange }) {
     setInput('');
     setLoading(true);
     setError('');
-    setProgress(20);
-    setProgressMsg(useRag ? 'Searching documents and generating response...' : 'Generating response...');
+    setProgress(5);
+    setProgressMsg('Reading your question…');
+    setThinking({ steps: [], current: 'Reading your question…' });
 
     const tempUser = { role: 'user', content: userMessage, id: Date.now() };
     setMessages((prev) => [...prev, tempUser]);
 
     try {
-      setProgress(50);
-      const result = await chat.send(userMessage, sessionId, useRag, documentIds);
+      const progressData = await chat.send(userMessage, sessionId, useRag, documentIds, {
+        includeSuggestedContent: includeSuggested,
+        showSources,
+        onProgress: (data) => {
+          setProgress(data.progress);
+          setProgressMsg(data.message);
+          setThinking({ steps: data.steps || [], current: data.message });
+        },
+      });
+
+      setThinking(null);
+
+      if (!progressData.success) {
+        throw new Error(progressData.error || 'Failed to get response');
+      }
+
+      const result = progressData.result;
       setProgress(100);
-      setProgressMsg('Response received');
+      setProgressMsg('Done');
 
       if (!sessionId) {
         onSessionChange(result.session_id);
@@ -106,6 +141,7 @@ export default function ChatView({ sessionId, onSessionChange }) {
         result.assistant_message,
       ]);
     } catch (err) {
+      setThinking(null);
       setMessages((prev) => prev.filter((m) => m.id !== tempUser.id));
       setError(isAdmin() ? err.message : 'Failed to get response. Please try again.');
     } finally {
@@ -127,7 +163,7 @@ export default function ChatView({ sessionId, onSessionChange }) {
   return (
     <>
       <div className="chat-area">
-        {messages.length === 0 && (
+        {messages.length === 0 && !thinking && (
           <div className="empty-state">
             <h3>Welcome to AskNexa</h3>
             <p>Ask questions about your uploaded documents or start a new conversation.</p>
@@ -138,6 +174,7 @@ export default function ChatView({ sessionId, onSessionChange }) {
             {msg.content}
           </div>
         ))}
+        {thinking ? <ThinkingMessage steps={thinking.steps} current={thinking.current} /> : null}
         <div ref={bottomRef} />
       </div>
 
@@ -181,6 +218,20 @@ export default function ChatView({ sessionId, onSessionChange }) {
               </div>
             </div>
           )}
+          <div className="chat-generation-options">
+            <label className="chat-option-item">
+              <input
+                type="checkbox"
+                checked={includeSuggested}
+                onChange={(e) => setIncludeSuggested(e.target.checked)}
+              />
+              Add suggested content (not from document)
+            </label>
+            <label className="chat-option-item">
+              <input type="checkbox" checked={showSources} onChange={(e) => setShowSources(e.target.checked)} />
+              Show sources in grounded content
+            </label>
+          </div>
         </div>
         <div className="chat-input-row">
           <textarea

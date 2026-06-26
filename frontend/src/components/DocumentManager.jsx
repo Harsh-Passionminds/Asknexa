@@ -69,6 +69,38 @@ export default function DocumentManager() {
     }
   };
 
+  const handleReindex = async (doc) => {
+    setLoading(true);
+    setError('');
+    setSuccess('');
+    setProgress(5);
+    setProgressMsg(`Re-indexing ${doc.original_name}...`);
+
+    try {
+      const result = await documents.reindex(doc.id);
+      await trackProgress(result.operation_id, (data) => {
+        setProgress(data.progress);
+        setProgressMsg(data.message);
+        if (data.done) {
+          if (data.success) {
+            setSuccess(`${doc.original_name} re-indexed successfully`);
+          } else {
+            setError(isAdmin() ? (data.error || 'Re-indexing failed') : 'Document re-indexing failed');
+          }
+        }
+      });
+      await loadDocs();
+    } catch (err) {
+      setError(isAdmin() ? err.message : 'Re-index failed');
+    } finally {
+      setLoading(false);
+      setTimeout(() => {
+        setProgress(0);
+        setProgressMsg('');
+      }, 2000);
+    }
+  };
+
   const handleDelete = async (id) => {
     setLoading(true);
     setProgress(50);
@@ -126,9 +158,19 @@ export default function DocumentManager() {
                   </span>
                 )}
               </div>
-              <button className="btn-danger" onClick={() => handleDelete(doc.id)} disabled={loading} style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>
-                Delete
-              </button>
+              <div className="doc-item-actions">
+                <button
+                  className="btn-secondary"
+                  onClick={() => handleReindex(doc)}
+                  disabled={loading || doc.status === 'processing'}
+                  style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}
+                >
+                  Re-index
+                </button>
+                <button className="btn-danger" onClick={() => handleDelete(doc.id)} disabled={loading} style={{ padding: '0.3rem 0.6rem', fontSize: '0.75rem' }}>
+                  Delete
+                </button>
+              </div>
             </li>
           ))}
         </ul>

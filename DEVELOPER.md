@@ -128,6 +128,26 @@ Any new user-owned resource must:
 
 ## Installation for Developers
 
+### Default admin credentials
+
+On a **fresh install** (empty database), AskNexa creates one bootstrap admin account:
+
+| Field | Default value |
+|-------|----------------|
+| Username | `admin` |
+| Password | `AskNexa@Admin123` |
+
+**First login:** you are required to change this password before using the app.
+
+**Notes:**
+
+- Credentials are defined in `backend/app/config.py` (`default_admin_username`, `default_admin_password`) and seeded by `backend/app/services/bootstrap.py` only when **no users exist** in the database.
+- Override before first start with environment variables (or `.env` in the install root):
+  - `ASKNEXA_DEFAULT_ADMIN_USERNAME`
+  - `ASKNEXA_DEFAULT_ADMIN_PASSWORD`
+- If the database already has users, changing env vars does **not** reset the admin password — use **Settings → Change Password** or another admin account.
+- Each isolated instance (e.g. `/opt/AskNexa` and `/opt/AskNexa-dev2`) has its **own** database and admin account.
+
 ### Local development (with internet)
 
 ```bash
@@ -477,9 +497,17 @@ To add a React component:
 class Settings(BaseSettings):
     default_llm_model: str = "llama3.2:3b"
     available_llm_models: list[str] = ["llama3.2:3b", "phi3:mini", ...]
-    chunk_size: int = 512          # RAG chunk size (characters)
+    chunk_size: int = 512          # Legacy fallback chunk size (characters)
     chunk_overlap: int = 64
-    top_k_results: int = 8         # chunks retrieved per query
+    section_chunk_size: int = 1000 # Section-aware chunk size
+    section_chunk_overlap: int = 128
+    top_k_results: int = 8         # chunks retrieved per Q&A query
+    synthesis_chunks_per_section: int = 8
+    synthesis_max_sections: int = 24
+    rag_fact_temperature: float = 0.15
+    rag_compose_temperature: float = 0.25
+    rag_enhancement_temperature: float = 0.65
+    rag_qa_temperature: float = 0.2
     embedding_model_path: Path = INSTALL_ROOT / "models/embeddings/all-MiniLM-L6-v2"
 ```
 
@@ -515,15 +543,23 @@ Update UI file input `accept` attribute in `index.html` and `frontend/`.
 
 | File | What to change |
 |------|----------------|
-| `services/rag_service.py` | System prompts, context formatting, history handling |
-| `services/vector_store.py` | ChromaDB collection, search, fallback logic |
-| `services/chunker.py` | Chunk size strategy |
+| `services/rag_service.py` | Routes Q&A vs synthesis; grounded Q&A prompts |
+| `services/synthesis.py` | Map → harvest → compose → verify pipeline |
+| `services/retrieval.py` | Synthesis detection, per-section retrieval |
+| `services/structured_document.py` | DOCX/PDF section extraction |
+| `services/section_chunker.py` | Section-first chunking + TOC JSON |
+| `services/vector_store.py` | ChromaDB collection, hybrid search, section filters |
+| `services/chunker.py` | Legacy chunk size strategy (fallback) |
 | `services/embeddings.py` | Embedding model loading |
-| `config.py` | `top_k_results`, `chunk_size`, `chunk_overlap` |
+| `config.py` | `top_k_results`, `section_chunk_size`, `synthesis_chunks_per_section`, temperatures |
 
-**RAG system prompt** is in `rag_service.py` → `RAG_SYSTEM_PROMPT`. Edit to change how the LLM uses document context.
+**Synthesis mode** triggers on requests containing keywords like *presentation*, *brochure*, *website*, *slides*. See `retrieval.py` → `SYNTHESIS_KEYWORDS`.
 
-**Add metadata to chunks** in `vector_store.py` → `add_document_chunks()` metadatas dict.
+**Document outline** is stored in `documents.section_index` (JSON). Re-upload documents after upgrading to populate section metadata.
+
+**Add metadata to chunks** in `vector_store.py` → `add_document_chunks()`.
+
+See also: [docs/OUTPUT-ENHANCEMENT-PROPOSAL.md](../docs/OUTPUT-ENHANCEMENT-PROPOSAL.md), [docs/RAG-CONTENT-GENERATION-ANALYSIS.md](../docs/RAG-CONTENT-GENERATION-ANALYSIS.md).
 
 ---
 
@@ -726,6 +762,47 @@ Response to user
 ---
 
 ## Troubleshooting for Developers
+
+### Chat fails with `[Errno -2] Name or service not known` (HTTP 500)
+
+Document upload can succeed while chat fails — upload uses **local embeddings + ChromaDB**; chat also calls **Ollama** for the LLM reply.
+
+**Fix:**
+
+1. Check Ollama URL in the instance `.env`:
+   ```bash
+   grep OLLAMA /opt/AskNexa-dev2/.env
+   ```
+   Must be exactly:
+   ```
+   ASKNEXA_OLLAMA_BASE_URL=http://127.0.0.1:11434
+   ```
+   Common mistakes: typo (`127.0..0.1`), hostname that does not resolve (`ollama` with no DNS), trailing spaces, missing `http://`.
+
+2. Verify Ollama is running and reachable:
+   ```bash
+   systemctl status ollama
+   curl http://127.0.0.1:11434/api/tags
+   ```
+
+3. If Ollama is down, start it and ensure a model is installed:
+   ```bash
+   sudo systemctl start ollama
+   ollama list
+   ollama pull llama3.2:3b   # if missing
+   ```
+
+4. Restart AskNexa after `.env` changes:
+   ```bash
+   sudo systemctl restart asknexa-dev2
+   ```
+
+5. In the UI (admin): **Settings → Admin** health should show `Ollama: OK`.
+
+**Other log lines (usually not the chat failure):**
+
+- `Failed to send telemetry event` — ChromaDB/posthog noise; safe to ignore.
+- `model was created with version 5.1.2, however, your version is 3.3.1` — sentence-transformers version mismatch warning; re-download embedding model on target if search quality is poor.
 
 ### UI not loading (404 JSON)
 

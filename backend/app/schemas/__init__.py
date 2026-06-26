@@ -71,13 +71,36 @@ class ChatRequest(BaseModel):
     session_id: Optional[int] = None
     use_rag: bool = True
     document_ids: Optional[list[int]] = None
+    include_suggested_content: bool = True
+    show_sources: bool = True
     template: Optional[str] = None
+
+
+class ChatSendResponse(BaseModel):
+    operation_id: str
 
 
 class ChatResponse(BaseModel):
     session_id: int
     message: ChatMessageResponse
     assistant_message: ChatMessageResponse
+    synthesis_mode: Optional[str] = None
+    coverage_report: Optional[list[str]] = None
+
+
+class DocumentSectionResponse(BaseModel):
+    title: str
+    level: int
+    document_id: int
+    filename: str
+    chunk_count: int = 0
+
+
+class DocumentOutlineResponse(BaseModel):
+    document_id: int
+    filename: str
+    sections: list[DocumentSectionResponse]
+    keywords: list[str] = []
 
 
 class DocumentResponse(BaseModel):
@@ -120,9 +143,11 @@ class ProgressEvent(BaseModel):
     operation_id: str
     progress: float
     message: str
+    steps: list[str] = []
     done: bool = False
     success: Optional[bool] = None
     error: Optional[str] = None
+    result: Optional[dict] = None
 
 
 class TtsVoiceResponse(BaseModel):

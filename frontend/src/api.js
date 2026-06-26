@@ -58,16 +58,20 @@ export const auth = {
 export const chat = {
   sessions: () => apiRequest('/chat/sessions'),
   messages: (sessionId) => apiRequest(`/chat/sessions/${sessionId}`),
-  send: (message, sessionId, useRag = true, documentIds = null) =>
-    apiRequest('/chat/send', {
+  send: async (message, sessionId, useRag = true, documentIds = null, options = {}) => {
+    const start = await apiRequest('/chat/send', {
       method: 'POST',
       body: JSON.stringify({
         message,
         session_id: sessionId,
         use_rag: useRag,
+        include_suggested_content: options.includeSuggestedContent ?? true,
+        show_sources: options.showSources ?? true,
         ...(useRag && documentIds ? { document_ids: documentIds } : {}),
       }),
-    }),
+    });
+    return pollProgress(start.operation_id, options.onProgress);
+  },
   deleteSession: (sessionId) =>
     apiRequest(`/chat/sessions/${sessionId}`, { method: 'DELETE' }),
   templates: () => apiRequest('/chat/templates'),
@@ -86,6 +90,7 @@ export const documents = {
     return apiRequest('/documents/upload', { method: 'POST', body: form, headers: {} });
   },
   delete: (id) => apiRequest(`/documents/${id}`, { method: 'DELETE' }),
+  reindex: (id) => apiRequest(`/documents/${id}/reindex`, { method: 'POST' }),
 };
 
 export const admin = {
@@ -161,6 +166,19 @@ export async function trackProgress(operationId, onUpdate) {
       }
     }
   }
+}
+
+/**
+ * Poll-based progress for AskNexa operations (chat, documents).
+ */
+export async function pollProgress(operationId, onUpdate) {
+  for (let i = 0; i < 600; i++) {
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const data = await apiRequest(`/progress/${operationId}/status`);
+    onUpdate?.(data);
+    if (data.done) return data;
+  }
+  return { done: true, success: false, error: 'Progress tracking timed out' };
 }
 
 export function saveSession(token, user) {

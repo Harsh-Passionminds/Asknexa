@@ -29,19 +29,26 @@ class OllamaService:
             messages.append({"role": "system", "content": system})
         messages.append({"role": "user", "content": prompt})
 
-        async with httpx.AsyncClient(timeout=300.0) as client:
-            response = await client.post(
-                f"{self.base_url}/api/chat",
-                json={
-                    "model": model_name,
-                    "messages": messages,
-                    "stream": False,
-                    "options": {"temperature": temperature},
-                },
-            )
-            response.raise_for_status()
-            data = response.json()
-            return data.get("message", {}).get("content", "")
+        try:
+            async with httpx.AsyncClient(timeout=300.0) as client:
+                response = await client.post(
+                    f"{self.base_url}/api/chat",
+                    json={
+                        "model": model_name,
+                        "messages": messages,
+                        "stream": False,
+                        "options": {"temperature": temperature},
+                    },
+                )
+                response.raise_for_status()
+                data = response.json()
+                return data.get("message", {}).get("content", "")
+        except httpx.ConnectError as exc:
+            raise ConnectionError(
+                f"Cannot reach Ollama at {self.base_url}. "
+                "Check ASKNEXA_OLLAMA_BASE_URL in .env (use http://127.0.0.1:11434) "
+                "and ensure Ollama is running: systemctl status ollama"
+            ) from exc
 
     async def list_models(self) -> list[str]:
         """List models available in local Ollama for AskNexa."""

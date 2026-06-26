@@ -50,7 +50,15 @@ class Settings(BaseSettings):
     # RAG settings
     chunk_size: int = 512
     chunk_overlap: int = 64
+    section_chunk_size: int = 1000
+    section_chunk_overlap: int = 128
     top_k_results: int = 8
+    synthesis_chunks_per_section: int = 8
+    synthesis_max_sections: int = 24
+    rag_fact_temperature: float = 0.15
+    rag_compose_temperature: float = 0.25
+    rag_enhancement_temperature: float = 0.65
+    rag_qa_temperature: float = 0.2
 
     # CORS for local frontend
     cors_origins: list[str] = ["http://localhost:5173", "http://127.0.0.1:5173", "http://localhost:8080"]

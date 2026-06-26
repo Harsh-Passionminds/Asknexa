@@ -267,6 +267,58 @@ input:focus, select:focus, textarea:focus {
   border: 1px solid var(--asknexa-border);
 }
 
+.message.thinking {
+  max-width: 85%;
+  border-style: dashed;
+  background: #f8fafc;
+}
+
+.thinking-title {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--asknexa-primary);
+  margin-bottom: 0.45rem;
+}
+
+.thinking-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  font-size: 0.8rem;
+  color: var(--asknexa-text-muted);
+}
+
+.thinking-steps li {
+  padding: 0.2rem 0 0.2rem 1.1rem;
+  position: relative;
+}
+
+.thinking-steps li::before {
+  content: '○';
+  position: absolute;
+  left: 0;
+  color: #cbd5e1;
+}
+
+.thinking-steps li.done {
+  color: #64748b;
+}
+
+.thinking-steps li.done::before {
+  content: '✓';
+  color: #16a34a;
+}
+
+.thinking-steps li.active {
+  color: var(--asknexa-text);
+  font-weight: 500;
+}
+
+.thinking-steps li.active::before {
+  content: '●';
+  color: var(--asknexa-primary);
+}
+
 .chat-input-area {
   padding: 1rem 1.5rem;
   border-top: 1px solid var(--asknexa-border);
@@ -343,6 +395,21 @@ input:focus, select:focus, textarea:focus {
 .chat-doc-empty {
   font-size: 0.75rem;
   color: var(--asknexa-muted);
+}
+
+.chat-generation-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem 1rem;
+}
+
+.chat-option-item {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.75rem;
+  color: var(--asknexa-muted);
+  cursor: pointer;
 }
 
 .chat-input-row textarea {
@@ -451,11 +518,18 @@ input:focus, select:focus, textarea:focus {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 0.75rem;
   padding: 0.8rem;
   border: 1px solid var(--asknexa-border);
   border-radius: var(--asknexa-radius);
   margin-bottom: 0.5rem;
   font-size: 0.85rem;
+}
+
+.doc-item-actions {
+  display: flex;
+  gap: 0.35rem;
+  flex-shrink: 0;
 }
 
 .doc-status {

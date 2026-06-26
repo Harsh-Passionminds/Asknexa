@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """AskNexa chat and session API routes."""
 
+import asyncio
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, status
@@ -11,19 +12,78 @@ from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_user, sanitize_error_for_user
 from app.core.documents import validate_owned_document_ids
-from app.database import get_db
+from app.core.progress import progress_tracker
+from app.database import AsyncSessionLocal, get_db
 from app.models.orm import ChatMessage, ChatSession, User, UserRole
 from app.schemas import (
     ChatMessageResponse,
     ChatRequest,
     ChatResponse,
+    ChatSendResponse,
     ChatSessionResponse,
     MarketingTemplateRequest,
 )
+from app.services.chat_progress import report
 from app.services.marketing_templates import build_marketing_prompt, get_template_list
 from app.services.rag_service import build_rag_context, generate_chat_response
 
 router = APIRouter(prefix="/chat", tags=["AskNexa Chat"])
+
+
+async def _run_chat_background(
+    operation_id: str,
+    user_id: int,
+    request: ChatRequest,
+    is_admin: bool,
+) -> None:
+    """Generate a chat reply in the background with user-visible progress."""
+    async with AsyncSessionLocal() as db:
+        try:
+            await report(operation_id, 5, "Reading your question…")
+
+            document_ids: list[int] | None = None
+            if request.use_rag and request.document_ids:
+                document_ids = await validate_owned_document_ids(db, user_id, request.document_ids)
+
+            session, user_msg, assistant_msg, synthesis_mode, coverage_report = await generate_chat_response(
+                db,
+                user_id,
+                request.message,
+                session_id=request.session_id,
+                use_rag=request.use_rag,
+                document_ids=document_ids,
+                include_suggested_content=request.include_suggested_content,
+                show_sources=request.show_sources,
+                operation_id=operation_id,
+            )
+            await db.commit()
+
+            result = {
+                "session_id": session.id,
+                "message": ChatMessageResponse.model_validate(user_msg).model_dump(mode="json"),
+                "assistant_message": ChatMessageResponse.model_validate(assistant_msg).model_dump(mode="json"),
+                "synthesis_mode": synthesis_mode,
+                "coverage_report": coverage_report,
+            }
+            await progress_tracker.update(
+                operation_id,
+                100,
+                "Your answer is ready",
+                done=True,
+                success=True,
+                result=result,
+            )
+        except Exception as exc:
+            await db.rollback()
+            detail = sanitize_error_for_user(exc, is_admin)
+            await progress_tracker.update(
+                operation_id,
+                100,
+                "Could not complete your request",
+                done=True,
+                success=False,
+                error=detail,
+            )
 
 
 @router.get("/sessions", response_model=list[ChatSessionResponse])
@@ -85,34 +145,20 @@ async def delete_session(
     return {"success": True}
 
 
-@router.post("/send", response_model=ChatResponse)
+@router.post("/send", response_model=ChatSendResponse)
 async def send_message(
     request: ChatRequest,
     current_user: Annotated[User, Depends(get_current_user)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ):
-    """Send a message and get AskNexa AI response."""
+    """Start chat generation; poll /api/progress/{operation_id}/status for updates."""
     is_admin = current_user.role == UserRole.ADMIN
-    document_ids: list[int] | None = None
     if request.use_rag and request.document_ids:
-        document_ids = await validate_owned_document_ids(db, current_user.id, request.document_ids)
-    try:
-        session, user_msg, assistant_msg = await generate_chat_response(
-            db,
-            current_user.id,
-            request.message,
-            session_id=request.session_id,
-            use_rag=request.use_rag,
-            document_ids=document_ids,
-        )
-        return ChatResponse(
-            session_id=session.id,
-            message=ChatMessageResponse.model_validate(user_msg),
-            assistant_message=ChatMessageResponse.model_validate(assistant_msg),
-        )
-    except Exception as exc:
-        detail = sanitize_error_for_user(exc, is_admin)
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=detail) from exc
+        await validate_owned_document_ids(db, current_user.id, request.document_ids)
+
+    operation_id = progress_tracker.create_operation()
+    asyncio.create_task(_run_chat_background(operation_id, current_user.id, request, is_admin))
+    return ChatSendResponse(operation_id=operation_id)
 
 
 @router.get("/templates")
@@ -141,7 +187,7 @@ async def generate_marketing(
         )
 
         user_message = f"[{request.template_type}] Generate content for: {request.topic}"
-        session, user_msg, assistant_msg = await generate_chat_response(
+        session, user_msg, assistant_msg, synthesis_mode, coverage_report = await generate_chat_response(
             db,
             current_user.id,
             user_message,
@@ -154,6 +200,8 @@ async def generate_marketing(
             session_id=session.id,
             message=ChatMessageResponse.model_validate(user_msg),
             assistant_message=ChatMessageResponse.model_validate(assistant_msg),
+            synthesis_mode=synthesis_mode,
+            coverage_report=coverage_report,
         )
     except ValueError as exc:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc

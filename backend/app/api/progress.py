@@ -24,14 +24,16 @@ async def get_progress_status(
     """Poll AskNexa operation progress (fallback when SSE parsing fails)."""
     state = progress_tracker.get(operation_id)
     if not state:
-        return {"operation_id": operation_id, "progress": 0, "message": "Unknown", "done": True, "success": False, "error": "Operation not found"}
+        return {"operation_id": operation_id, "progress": 0, "message": "Unknown", "steps": [], "done": True, "success": False, "error": "Operation not found"}
     return {
         "operation_id": operation_id,
         "progress": state.progress,
         "message": state.message,
+        "steps": list(state.steps),
         "done": state.done,
         "success": state.success,
         "error": state.error,
+        "result": state.result,
     }
 
 
