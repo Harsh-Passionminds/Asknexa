@@ -191,6 +191,7 @@ class PresentationGenerateRequest(BaseModel):
     template_id: Optional[str] = None
     voice_id: str = "en_us_female"
     speed: float = 1.0
+    output_filename: Optional[str] = None
     slides: list[PresentationSlideInput] = Field(min_length=1)
 
 

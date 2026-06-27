@@ -294,6 +294,7 @@ async def run_generation_job(
     voice_id: str,
     speed: float,
     operation_id: str,
+    output_filename: str = "presentation.pptx",
 ) -> None:
     await report(operation_id, 5, "Getting your presentation ready...")
 
@@ -365,7 +366,7 @@ async def run_generation_job(
         user_id,
         job_id,
         slide_count=len(slides),
-        filename="presentation.pptx",
+        filename=output_filename,
         used_template=template_file is not None,
         slides_with_narration=narration_count,
         audio_files=audio_files,
@@ -377,7 +378,11 @@ async def run_generation_job(
         "Your presentation is ready!",
         done=True,
         success=True,
-        result={"job_id": job_id, "download_url": f"/presentations/{job_id}/download"},
+        result={
+            "job_id": job_id,
+            "download_url": f"/presentations/{job_id}/download",
+            "output_filename": output_filename,
+        },
     )
 
 

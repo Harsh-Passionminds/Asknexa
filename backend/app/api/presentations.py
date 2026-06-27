@@ -3,6 +3,7 @@ from __future__ import annotations
 """AskNexa presentation builder API routes."""
 
 import asyncio
+import json
 import shutil
 from typing import Annotated
 
@@ -15,6 +16,7 @@ from app.core.presentations import (
     create_template_id,
     job_output_path,
     read_job_meta,
+    sanitize_output_filename,
     template_path,
     user_templates_dir,
 )
@@ -83,6 +85,12 @@ async def upload_template(
         destination.unlink(missing_ok=True)
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=validation.message)
 
+    meta_path = destination.with_name(f"{template_id}.meta.json")
+    meta_path.write_text(
+        json.dumps({"original_name": original_name, "template_id": template_id}, indent=2),
+        encoding="utf-8",
+    )
+
     return PresentationTemplateUploadResponse(
         template_id=template_id,
         filename=original_name,
@@ -123,6 +131,7 @@ async def generate_presentation(
 
     job_id = new_job_id()
     operation_id = progress_tracker.create_operation()
+    output_filename = sanitize_output_filename(request.output_filename or "")
 
     asyncio.create_task(
         run_generation_job(
@@ -133,6 +142,7 @@ async def generate_presentation(
             voice_id=voice_id,
             speed=speed,
             operation_id=operation_id,
+            output_filename=output_filename,
         )
     )
 
@@ -140,6 +150,33 @@ async def generate_presentation(
         job_id=job_id,
         operation_id=operation_id,
         download_url=f"/presentations/{job_id}/download",
+    )
+
+
+@router.get("/templates/{template_id}/download")
+async def download_template(
+    template_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Download an uploaded template from the current session (for project export)."""
+    path = template_path(current_user.id, template_id)
+    if not path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Template not found.")
+
+    download_name = "template.pptx"
+    meta_path = path.with_name(f"{template_id}.meta.json")
+    if meta_path.is_file():
+        try:
+            meta = json.loads(meta_path.read_text(encoding="utf-8"))
+            if meta.get("original_name"):
+                download_name = sanitize_output_filename(meta["original_name"], default="template.pptx")
+        except (OSError, json.JSONDecodeError):
+            pass
+
+    return FileResponse(
+        path=path,
+        media_type="application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        filename=download_name,
     )
 
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 """AskNexa presentation builder paths and job metadata."""
 
 import json
+import re
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -10,6 +11,28 @@ from pathlib import Path
 from app.config import get_settings
 
 settings = get_settings()
+
+PROJECT_FILE_EXTENSION = ".asknexa-project.json"
+MAX_OUTPUT_FILENAME_LEN = 128
+
+
+def sanitize_output_filename(value: str, *, default: str = "presentation.pptx") -> str:
+    """Return a safe .pptx download filename."""
+    cleaned = (value or "").strip()
+    if not cleaned:
+        return default
+    cleaned = cleaned.replace("\\", "/").split("/")[-1]
+    cleaned = re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", "", cleaned)
+    if not cleaned.lower().endswith(".pptx"):
+        cleaned = f"{cleaned}.pptx"
+    stem = cleaned[:-5]
+    stem = re.sub(r"[^\w\s.\-()]", "", stem, flags=re.UNICODE).strip(" .")
+    stem = re.sub(r"\s+", " ", stem)
+    if not stem:
+        return default
+    if len(stem) > MAX_OUTPUT_FILENAME_LEN - 5:
+        stem = stem[: MAX_OUTPUT_FILENAME_LEN - 5].rstrip(" .")
+    return f"{stem}.pptx"
 
 
 def user_presentation_dir(user_id: int) -> Path:

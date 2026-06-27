@@ -18,7 +18,7 @@
 - **Admin error visibility** — admins see detailed errors; regular users see success/failure only
 - **Bundled static UI** — works without Node.js on the target server (`backend/static/`)
 - **Text to Audio** — standalone offline speech synthesis (American/British English, male/female voices, downloadable WAV)
-- **Presentation Builder** — build `.pptx` slide decks with optional per-slide narration (Piper TTS), custom template or default black theme
+- **Presentation Builder** — build `.pptx` slide decks with optional narration; **export/import projects** on your computer; custom output filename
 
 ## Architecture
 
@@ -231,12 +231,12 @@ Voice preferences are saved in your browser. Requires Piper TTS assets from the 
 Build PowerPoint presentations with slide text and optional narration. This feature is **independent of chat** and does not use RAG.
 
 1. Open **Presentations** in the sidebar
-2. **Template (optional)** — upload a `.pptx` with a **Title and Content** slide layout, or skip to use AskNexa's **black slide theme**
-3. **Narration voice (optional)** — choose accent, voice, and speed (same Piper voices as Text to Audio). Only used when you add **Narrator text** to a slide
-4. Fill in **Title**, **Slide text** (one bullet per line), and optional **Narrator text**
-5. Click **Add slide** — repeat for more slides
-6. Reorder slides with **↑ / ↓** in the slide list before generating
-7. Click **Generate Presentation** — wait for progress messages, then **Download Presentation**
+2. Set **Project name** and **Output file name**
+3. **Template (optional)** — upload a `.pptx` with **Title and Content** layout, or skip for black theme
+4. **Narration voice (optional)** — accent, voice, speed (when narrator text is added)
+5. Fill **Title**, **Slide text**, optional **Narrator text** → **Add slide** (repeat)
+6. Reorder with **↑ / ↓** → **Generate Presentation** → download `.pptx`
+7. **Export project** to save all inputs on your computer; **Import project** later to edit and regenerate
 
 **Tips:**
 
@@ -248,7 +248,9 @@ Build PowerPoint presentations with slide text and optional narration. This feat
 
 **Admin:** Settings → **Max slides per presentation** (default 30, range 1–200).
 
-Requires `python-pptx` (installed with backend dependencies). Narration requires Piper TTS (`models/piper/` and `models/tts/`).
+**Save your work:** Use **Export project** to download a `.asknexa-project.json` file to your computer (not stored on the server). **Import project** restores slides, voice settings, and template (if embedded). Set **Output file name** before generating (e.g. `Q3-Review.pptx`).
+
+Requires `python-pptx` (installed with backend dependencies). Narration requires Piper TTS (`models/piper/` and `models/tts/`). See [Presentation Projects](docs/PRESENTATION-PROJECTS.md).
 
 ### Chat with Documents (RAG)
 
@@ -350,6 +352,12 @@ See **[DEVELOPER.md](DEVELOPER.md)** for:
 - Local development setup
 - API reference overview
 - Second-instance (dev2) deployment and systemd troubleshooting
+
+**New to the project?** Read **[How AskNexa Works](docs/HOW-ASKNEXA-WORKS.md)** — a layman-friendly guide with diagrams explaining every feature (no code required).
+
+**Presentation projects:** [docs/PRESENTATION-PROJECTS.md](docs/PRESENTATION-PROJECTS.md) — export/import project files on the user's computer.
+
+**Client demo deck:** [docs/AskNexa-Client-Demo.pptx](docs/AskNexa-Client-Demo.pptx) — use cases, features, vs Notebook LM, limitations, HW requirements (regenerate with `python3 scripts/build_client_demo_pptx.py`).
 
 ---
 

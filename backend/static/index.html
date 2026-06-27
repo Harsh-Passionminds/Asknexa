@@ -157,8 +157,26 @@
       <div id="panel-presentations" class="panel">
         <div class="panel-scroll pres-panel">
           <h2 style="margin-bottom:0.5rem">Presentation Builder</h2>
-          <p class="pres-intro">Build a slide deck with your text and optional narration. If you do not upload a template, AskNexa uses a black slide design.</p>
+          <p class="pres-intro">Build a slide deck with your text and optional narration. Save your work as a project file on your computer to edit and regenerate later.</p>
           <div id="pres-disabled-warning" class="pres-warning hidden"></div>
+          <div class="pres-section">
+            <h3>Project (saved on your computer)</h3>
+            <p class="pres-note">Projects are not stored on the server. Export to keep a copy; import to continue editing later.</p>
+            <div class="form-group">
+              <label for="pres-project-name">Project name</label>
+              <input id="pres-project-name" type="text" placeholder="e.g. Q3 Sales Review" />
+            </div>
+            <div class="form-group">
+              <label for="pres-output-filename">Output file name</label>
+              <input id="pres-output-filename" type="text" placeholder="e.g. Q3-Sales-Review.pptx" />
+            </div>
+            <div class="pres-project-actions">
+              <button type="button" id="pres-new-project-btn" class="btn-secondary">New project</button>
+              <button type="button" id="pres-export-project-btn" class="btn-secondary">Export project</button>
+              <button type="button" id="pres-import-project-btn" class="btn-secondary">Import project</button>
+              <input type="file" id="pres-import-input" accept=".json,application/json,.asknexa-project.json" class="hidden" />
+            </div>
+          </div>
           <div class="pres-section">
             <h3>Template (optional)</h3>
             <p class="pres-note">Upload a .pptx file with a title and content layout. Otherwise a black template is used.</p>
@@ -289,6 +307,6 @@
       </div>
     </main>
   </div>
-  <script src="/app.js?v=1.1.6"></script>
+  <script src="/app.js?v=1.2.1"></script>
 </body>
 </html>

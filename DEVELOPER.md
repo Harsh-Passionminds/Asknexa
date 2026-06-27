@@ -2,6 +2,8 @@
 
 This document helps developers customize, extend, and deploy **AskNexa** (v1.2.0). It covers the codebase structure, UI customization, backend customization, local development, and installation workflows.
 
+> **Conceptual overview (no code):** [How AskNexa Works](HOW-ASKNEXA-WORKS.md) — layman-friendly guide with diagrams for all features. Share with stakeholders, operators, and new team members.
+
 ---
 
 ## Table of Contents
@@ -84,7 +86,13 @@ AskNexa/
 ├── data/                           # Runtime: DB, uploads, ChromaDB, presentations (gitignored)
 ├── README.md
 ├── CHANGELOG.md
-└── DEVELOPER.md                    # This file
+├── DEVELOPER.md                    # This file
+└── docs/
+    ├── HOW-ASKNEXA-WORKS.md        # Layman-friendly feature guide (diagrams)
+    ├── PRESENTATION-PROJECTS.md    # Export/import project file format
+    ├── AskNexa-Client-Demo.pptx
+    ├── OUTPUT-ENHANCEMENT-PROPOSAL.md
+    └── RAG-CONTENT-GENERATION-ANALYSIS.md
 ```
 
 ---
@@ -679,8 +687,9 @@ Standalone `.pptx` generation — not tied to chat or RAG. Uses **python-pptx** 
 |--------|----------|-------------|
 | GET | `/presentations/config` | Limits, TTS readiness, narration unavailable reason |
 | POST | `/presentations/templates/upload` | Upload `.pptx` template (multipart) → validates layout |
-| POST | `/presentations/generate` | Build deck → `{job_id, operation_id, download_url}` |
-| GET | `/presentations/{job_id}/download` | Download generated `.pptx` (current user only) |
+| POST | `/presentations/generate` | Build deck → `{job_id, operation_id, download_url}`; body includes optional `output_filename` |
+| GET | `/presentations/templates/{template_id}/download` | Download ephemeral template (for project export embedding) |
+| GET | `/presentations/{job_id}/download` | Download generated `.pptx` (uses sanitized filename from job meta) |
 
 **Generate request body:**
 
@@ -839,10 +848,13 @@ It reuses the Text to Audio Piper stack but does **not** use Ollama or RAG.
 | Panel | IDs / behaviour |
 |-------|-----------------|
 | Sidebar | `data-panel="presentations"` → `#panel-presentations` |
+| Project | `#pres-project-name`, `#pres-output-filename`, Export / Import / New project |
 | Template | `#pres-template-input` → `POST /presentations/templates/upload` |
 | Slide form | Title, body, optional narrator → **Add slide** |
 | Slide list | Reorder ↑↓, edit, delete; shows **With narration** / **No narration** |
-| Generate | `POST /presentations/generate` → progress poll → download link |
+| Generate | `POST /presentations/generate` with `output_filename` → progress poll → download |
+
+**Projects:** Stored on the **user's machine** as `.asknexa-project.json` (export/import in browser). Not persisted in SQLite. See [docs/PRESENTATION-PROJECTS.md](docs/PRESENTATION-PROJECTS.md).
 
 Voice prefs stored in `localStorage` key `asknexa_pres_prefs`.
 

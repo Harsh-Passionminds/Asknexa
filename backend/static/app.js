@@ -14,9 +14,14 @@ let presentationConfig = null;
 let presentationSlides = [];
 let presentationTemplateId = null;
 let presentationTemplateName = null;
+let presentationTemplateBlob = null;
 let presentationEditingId = null;
 let presentationGenerating = false;
 let presentationDownloadUrl = null;
+
+const PRESENTATION_PROJECT_FORMAT = 'asknexa-presentation-project';
+const PRESENTATION_PROJECT_VERSION = 1;
+const PRESENTATION_TEMPLATE_EMBED_MAX_BYTES = 8 * 1024 * 1024;
 
 const isAdmin = () => user?.role === 'admin';
 
@@ -657,6 +662,7 @@ function clearPresentationUI() {
   presentationSlides = [];
   presentationTemplateId = null;
   presentationTemplateName = null;
+  presentationTemplateBlob = null;
   presentationEditingId = null;
   presentationGenerating = false;
   if (presentationDownloadUrl) {
@@ -668,6 +674,8 @@ function clearPresentationUI() {
   byId('pres-result')?.classList.add('hidden');
   byId('pres-progress')?.classList.add('hidden');
   byId('pres-template-input') && (byId('pres-template-input').value = '');
+  byId('pres-project-name') && (byId('pres-project-name').value = '');
+  byId('pres-output-filename') && (byId('pres-output-filename').value = '');
   byId('pres-slide-form')?.reset();
   byId('pres-cancel-edit-btn')?.classList.add('hidden');
   byId('pres-template-clear')?.classList.add('hidden');
@@ -678,6 +686,268 @@ function clearPresentationUI() {
   }
   renderPresentationSlideList();
   updatePresentationNarratorCount();
+}
+
+function sanitizeClientOutputFilename(value, fallback = 'presentation.pptx') {
+  let cleaned = (value || '').trim();
+  if (!cleaned) return fallback;
+  cleaned = cleaned.replace(/\\/g, '/').split('/').pop() || fallback;
+  if (!/\.pptx$/i.test(cleaned)) cleaned = `${cleaned}.pptx`;
+  let stem = cleaned.replace(/\.pptx$/i, '');
+  stem = stem.replace(/[^\w\s.\-()]/g, '').trim().replace(/\s+/g, ' ');
+  if (!stem) return fallback;
+  if (stem.length > 123) stem = stem.slice(0, 123).trim();
+  return `${stem}.pptx`;
+}
+
+function sanitizeProjectExportBasename(name) {
+  const stem = (name || 'presentation-project').trim().replace(/[^\w\s.\-()]/g, '').trim().replace(/\s+/g, '-');
+  return stem || 'presentation-project';
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = reader.result || '';
+      const base64 = String(result).split(',')[1] || '';
+      resolve(base64);
+    };
+    reader.onerror = () => reject(new Error('Could not read template file.'));
+    reader.readAsDataURL(blob);
+  });
+}
+
+function base64ToBlob(base64, mimeType) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i += 1) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
+}
+
+function downloadJsonFile(filename, data) {
+  const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
+function getPresentationVoiceSettings() {
+  const accent = byId('pres-accent')?.value || 'en-US';
+  const gender = byId('pres-gender')?.value || 'female';
+  const speed = Number(byId('pres-speed')?.value || 1);
+  return { accent, gender, speed, voice_id: voiceIdFromPrefs(accent, gender) };
+}
+
+function applyPresentationVoiceSettings(voice) {
+  if (!voice) return;
+  if (voice.accent && byId('pres-accent')) byId('pres-accent').value = voice.accent;
+  if (voice.gender && byId('pres-gender')) byId('pres-gender').value = voice.gender;
+  if (voice.speed && byId('pres-speed')) {
+    byId('pres-speed').value = String(voice.speed);
+    const speedValue = byId('pres-speed-value');
+    if (speedValue) speedValue.textContent = Number(voice.speed).toFixed(2);
+  }
+  savePresentationPreferences();
+}
+
+async function fetchTemplateBlobForExport() {
+  if (presentationTemplateBlob) return presentationTemplateBlob;
+  if (!presentationTemplateId) return null;
+  const path = `${API}/presentations/templates/${presentationTemplateId}/download`;
+  const res = await fetch(path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    cache: 'no-store',
+  });
+  if (!res.ok) return null;
+  return res.blob();
+}
+
+async function exportPresentationProject() {
+  setMsg('pres-error', '');
+  setMsg('pres-success', '');
+
+  if (!presentationSlides.length) {
+    setMsg('pres-error', 'Add at least one slide before exporting a project.');
+    return;
+  }
+
+  const projectName = (byId('pres-project-name')?.value || '').trim() || 'Untitled presentation';
+  const outputFilename = sanitizeClientOutputFilename(
+    byId('pres-output-filename')?.value || projectName,
+    'presentation.pptx',
+  );
+  byId('pres-output-filename') && (byId('pres-output-filename').value = outputFilename);
+
+  const voice = getPresentationVoiceSettings();
+  const templateMode = presentationTemplateId || presentationTemplateBlob ? 'custom' : 'black';
+  let templateBase64 = null;
+  let templateEmbedded = false;
+  let templateOriginalName = presentationTemplateName || null;
+
+  if (templateMode === 'custom') {
+    try {
+      const blob = await fetchTemplateBlobForExport();
+      if (blob && blob.size <= PRESENTATION_TEMPLATE_EMBED_MAX_BYTES) {
+        templateBase64 = await blobToBase64(blob);
+        templateEmbedded = true;
+        if (!templateOriginalName) templateOriginalName = 'template.pptx';
+      } else if (blob) {
+        setMsg(
+          'pres-error',
+          'Template is too large to embed in the project file. Export slides anyway, then re-upload the template when you import on another machine.',
+        );
+      }
+    } catch {
+      templateBase64 = null;
+      templateEmbedded = false;
+    }
+  }
+
+  const payload = {
+    format: PRESENTATION_PROJECT_FORMAT,
+    version: PRESENTATION_PROJECT_VERSION,
+    exported_at: new Date().toISOString(),
+    project_name: projectName,
+    output_filename: outputFilename,
+    template_mode: templateMode,
+    template_original_name: templateOriginalName,
+    template_embedded: templateEmbedded,
+    template_base64: templateBase64,
+    voice,
+    slides: presentationSlides.map((slide) => ({
+      id: slide.id,
+      title: slide.title || '',
+      body: slide.body || '',
+      narrator_text: slide.narrator_text || '',
+    })),
+  };
+
+  const exportName = `${sanitizeProjectExportBasename(projectName)}.asknexa-project.json`;
+  downloadJsonFile(exportName, payload);
+  setMsg(
+    'pres-success',
+    templateMode === 'custom' && !templateEmbedded
+      ? `Project exported as ${exportName}. Re-upload your template after import.`
+      : `Project exported as ${exportName}. Keep this file on your computer to edit later.`,
+  );
+}
+
+async function importPresentationProject(file) {
+  setMsg('pres-error', '');
+  setMsg('pres-success', '');
+
+  let data;
+  try {
+    const text = await file.text();
+    data = JSON.parse(text);
+  } catch {
+    setMsg('pres-error', 'This does not look like a valid AskNexa project file.');
+    return;
+  }
+
+  if (data.format !== PRESENTATION_PROJECT_FORMAT) {
+    setMsg('pres-error', 'Unsupported project file format.');
+    return;
+  }
+  if (!Array.isArray(data.slides) || !data.slides.length) {
+    setMsg('pres-error', 'Project file has no slides.');
+    return;
+  }
+
+  const maxSlides = presentationConfig?.max_slides || 30;
+  if (data.slides.length > maxSlides) {
+    setMsg('pres-error', `This project has ${data.slides.length} slides. The limit is ${maxSlides}.`);
+    return;
+  }
+
+  presentationSlides = data.slides.map((slide, index) => ({
+    id: slide.id || `slide-import-${Date.now()}-${index}`,
+    title: slide.title || '',
+    body: slide.body || '',
+    narrator_text: slide.narrator_text || '',
+  }));
+
+  byId('pres-project-name') && (byId('pres-project-name').value = data.project_name || '');
+  byId('pres-output-filename') && (
+    byId('pres-output-filename').value = sanitizeClientOutputFilename(
+      data.output_filename || data.project_name || 'presentation.pptx',
+    )
+  );
+
+  applyPresentationVoiceSettings(data.voice);
+  resetPresentationSlideForm();
+  renderPresentationSlideList();
+
+  clearPresentationTemplate();
+  presentationTemplateBlob = null;
+
+  if (data.template_mode === 'custom') {
+    if (data.template_embedded && data.template_base64) {
+      try {
+        const blob = base64ToBlob(
+          data.template_base64,
+          'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        );
+        const filename = data.template_original_name || 'template.pptx';
+        presentationTemplateBlob = blob;
+        const templateFile = new File([blob], filename, {
+          type: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+        });
+        await uploadPresentationTemplate(templateFile);
+        setMsg('pres-success', `Imported project "${data.project_name || file.name}" with template and ${presentationSlides.length} slide(s).`);
+      } catch (err) {
+        setMsg('pres-error', userErrorMessage(err, 'Imported slides but could not restore the template. Please upload it again.'));
+      }
+    } else {
+      const status = byId('pres-template-status');
+      if (status) {
+        status.textContent = data.template_original_name
+          ? `Please re-upload template: ${data.template_original_name}`
+          : 'Please re-upload your .pptx template for this project.';
+        status.className = 'pres-template-status';
+      }
+      setMsg(
+        'pres-success',
+        `Imported ${presentationSlides.length} slide(s). Upload the template "${data.template_original_name || 'template.pptx'}" before generating.`,
+      );
+    }
+  } else {
+    const status = byId('pres-template-status');
+    if (status) {
+      status.textContent = 'No template uploaded. A black slide design will be used.';
+      status.className = 'pres-template-status';
+    }
+    setMsg('pres-success', `Imported project "${data.project_name || file.name}" with ${presentationSlides.length} slide(s).`);
+  }
+}
+
+function startNewPresentationProject() {
+  if (presentationSlides.length && !window.confirm('Start a new project? Unsaved slide changes in the editor will be cleared.')) {
+    return;
+  }
+  presentationSlides = [];
+  presentationEditingId = null;
+  presentationTemplateId = null;
+  presentationTemplateName = null;
+  presentationTemplateBlob = null;
+  byId('pres-project-name') && (byId('pres-project-name').value = '');
+  byId('pres-output-filename') && (byId('pres-output-filename').value = '');
+  byId('pres-template-input') && (byId('pres-template-input').value = '');
+  byId('pres-template-clear')?.classList.add('hidden');
+  byId('pres-result')?.classList.add('hidden');
+  resetPresentationSlideForm();
+  renderPresentationSlideList();
+  const status = byId('pres-template-status');
+  if (status) {
+    status.textContent = 'No template uploaded. A black slide design will be used.';
+    status.className = 'pres-template-status';
+  }
+  setMsg('pres-success', 'New project started.');
+  setMsg('pres-error', '');
 }
 
 function loadPresentationPreferences() {
@@ -856,6 +1126,7 @@ async function uploadPresentationTemplate(file) {
 
     presentationTemplateId = payload.template_id;
     presentationTemplateName = payload.filename;
+    presentationTemplateBlob = file;
     if (status) {
       status.textContent = payload.message || 'Your template looks good.';
       status.className = 'pres-template-status ok';
@@ -865,6 +1136,7 @@ async function uploadPresentationTemplate(file) {
   } catch (err) {
     presentationTemplateId = null;
     presentationTemplateName = null;
+    presentationTemplateBlob = null;
     if (status) {
       status.textContent = userErrorMessage(err, 'Could not use this template.');
       status.className = 'pres-template-status';
@@ -876,6 +1148,7 @@ async function uploadPresentationTemplate(file) {
 function clearPresentationTemplate() {
   presentationTemplateId = null;
   presentationTemplateName = null;
+  presentationTemplateBlob = null;
   byId('pres-template-input') && (byId('pres-template-input').value = '');
   byId('pres-template-clear')?.classList.add('hidden');
   const status = byId('pres-template-status');
@@ -955,6 +1228,11 @@ async function generatePresentation() {
   const gender = byId('pres-gender')?.value || 'female';
   const speed = Number(byId('pres-speed')?.value || 1);
   const voiceId = voiceIdFromPrefs(accent, gender);
+  const projectName = (byId('pres-project-name')?.value || '').trim();
+  const outputFilename = sanitizeClientOutputFilename(
+    byId('pres-output-filename')?.value || projectName || 'presentation.pptx',
+  );
+  byId('pres-output-filename') && (byId('pres-output-filename').value = outputFilename);
 
   presentationGenerating = true;
   const generateBtn = byId('pres-generate-btn');
@@ -968,6 +1246,7 @@ async function generatePresentation() {
         template_id: presentationTemplateId,
         voice_id: voiceId,
         speed,
+        output_filename: outputFilename,
         slides: presentationSlides.map((slide) => ({
           title: slide.title,
           body: slide.body,
@@ -996,7 +1275,7 @@ async function generatePresentation() {
     const downloadLink = byId('pres-download-link');
     if (downloadLink) {
       downloadLink.href = presentationDownloadUrl;
-      downloadLink.download = 'presentation.pptx';
+      downloadLink.download = outputFilename;
     }
 
     byId('pres-result')?.classList.remove('hidden');
@@ -1292,6 +1571,14 @@ function bindEvents() {
   });
   byId('pres-template-clear')?.addEventListener('click', clearPresentationTemplate);
   byId('pres-generate-btn')?.addEventListener('click', generatePresentation);
+  byId('pres-export-project-btn')?.addEventListener('click', exportPresentationProject);
+  byId('pres-import-project-btn')?.addEventListener('click', () => byId('pres-import-input')?.click());
+  byId('pres-import-input')?.addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    if (file) importPresentationProject(file);
+    e.target.value = '';
+  });
+  byId('pres-new-project-btn')?.addEventListener('click', startNewPresentationProject);
   byId('pres-max-slides-save')?.addEventListener('click', savePresentationMaxSlides);
   byId('pres-accent')?.addEventListener('change', savePresentationPreferences);
   byId('pres-gender')?.addEventListener('change', savePresentationPreferences);

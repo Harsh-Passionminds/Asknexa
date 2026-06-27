@@ -7,6 +7,11 @@ and AskNexa adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 
 ## [Unreleased]
 
+### Added
+
+- **Presentation projects (client-side)** — Export / Import `.asknexa-project.json` on user's machine; optional template embed (≤ 8 MB); custom **output .pptx filename**
+- API: `output_filename` on `POST /presentations/generate`; `GET /presentations/templates/{id}/download`
+
 ## [1.2.0] - 2026-06-26
 
 ### Added

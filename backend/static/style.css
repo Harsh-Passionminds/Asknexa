@@ -146,6 +146,8 @@ th, td { padding: 0.5rem; border-bottom: 1px solid var(--border); text-align: le
 .pres-char-count { text-align: right; font-size: 0.75rem; color: var(--muted); margin-top: 0.35rem; }
 .pres-admin-setting { margin-bottom: 1.5rem; }
 .pres-admin-row { display: flex; gap: 0.5rem; align-items: center; margin-top: 0.35rem; }
+.pres-project-actions { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-top: 0.5rem; }
+.pres-project-actions .hidden { display: none; }
 
 .settings-account {
   margin-bottom: 1.25rem;
