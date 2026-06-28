@@ -4,35 +4,49 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AskNexa</title>
-  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/style.css?v=1.3.0" />
 </head>
 <body>
   <!-- AskNexa login -->
-  <div id="login-screen">
-    <div class="login-card">
-      <h1>AskNexa</h1>
-      <p>Offline AI Document Assistant</p>
-      <form id="login-form">
-        <div class="form-group"><label>Username</label><input id="login-user" required autofocus /></div>
-        <div class="form-group"><label>Password</label><input id="login-pass" type="password" required /></div>
-        <div id="login-error" class="error"></div>
-        <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Sign In</button>
-      </form>
+  <div id="login-screen" class="auth-screen">
+    <div class="auth-brand">
+      <div class="auth-logo-mark"></div>
+      <h1 class="auth-brand-title">ASK NEXA</h1>
+      <p class="auth-brand-tagline">Your private offline AI workspace for documents, chat, and presentations.</p>
+    </div>
+    <div class="auth-form-panel">
+      <div class="login-card">
+        <h2>Welcome back</h2>
+        <p class="login-subtitle">Sign in to continue to ASK NEXA</p>
+        <form id="login-form">
+          <div class="form-group"><label>Username</label><input id="login-user" required autofocus /></div>
+          <div class="form-group"><label>Password</label><input id="login-pass" type="password" required /></div>
+          <div id="login-error" class="error"></div>
+          <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Sign In</button>
+        </form>
+      </div>
     </div>
   </div>
 
   <!-- AskNexa password change -->
-  <div id="pwd-screen" class="hidden" style="display:flex;align-items:center;justify-content:center;height:100vh">
-    <div class="login-card">
-      <h1>AskNexa</h1>
-      <p>Change your password to continue</p>
-      <form id="pwd-form">
-        <div class="form-group"><label>Current Password</label><input id="pwd-current" type="password" required /></div>
-        <div class="form-group"><label>New Password</label><input id="pwd-new" type="password" required autocomplete="new-password" /></div>
-        <ul id="pwd-requirements" class="password-requirements"></ul>
-        <div id="pwd-error" class="error"></div>
-        <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Change Password</button>
-      </form>
+  <div id="pwd-screen" class="auth-screen hidden">
+    <div class="auth-brand">
+      <div class="auth-logo-mark"></div>
+      <h1 class="auth-brand-title">ASK NEXA</h1>
+      <p class="auth-brand-tagline">Update your password to keep your account secure.</p>
+    </div>
+    <div class="auth-form-panel">
+      <div class="login-card">
+        <h2>Change password</h2>
+        <p class="login-subtitle">Change your password to continue</p>
+        <form id="pwd-form">
+          <div class="form-group"><label>Current Password</label><input id="pwd-current" type="password" required /></div>
+          <div class="form-group"><label>New Password</label><input id="pwd-new" type="password" required autocomplete="new-password" /></div>
+          <ul id="pwd-requirements" class="password-requirements"></ul>
+          <div id="pwd-error" class="error"></div>
+          <button type="submit" class="btn-primary" style="width:100%;margin-top:0.5rem">Change Password</button>
+        </form>
+      </div>
     </div>
   </div>
 
@@ -40,17 +54,22 @@
   <div id="app" class="hidden">
     <aside class="sidebar">
       <div class="sidebar-header">
-        <h1>AskNexa</h1>
-        <small>Offline Document AI</small>
+        <div class="sidebar-logo">
+          <span class="logo-mark"></span>
+          <h1>ASK NEXA</h1>
+        </div>
       </div>
+      <button type="button" id="new-chat-btn" class="sidebar-new-chat">+ New Chat</button>
       <div class="nav">
         <button type="button" data-panel="chat" class="active">Chat</button>
         <button type="button" data-panel="documents">Documents</button>
         <button type="button" data-panel="tts">Text to Audio</button>
         <button type="button" data-panel="presentations">Presentations</button>
       </div>
-      <button type="button" id="new-chat-btn" class="btn-primary sidebar-new-chat">+ New Chat</button>
-      <div id="session-list" class="sessions"></div>
+      <div class="sessions-section">
+        <div class="sessions-label">Chat History</div>
+        <div id="session-list" class="sessions"></div>
+      </div>
       <div class="user-bar">
         <span id="username-display"></span>
         <button type="button" id="settings-btn" class="btn-secondary user-bar-btn" data-panel="settings">Settings</button>
@@ -92,7 +111,7 @@
               </div>
             </div>
             <div class="chat-input-row">
-              <textarea id="chat-input" rows="2" placeholder="Ask AskNexa about your documents..."></textarea>
+              <textarea id="chat-input" rows="2" placeholder="Ask Nexa anything about your documents..."></textarea>
               <button type="button" id="send-btn" class="btn-primary">Send</button>
             </div>
           </div>
@@ -100,8 +119,8 @@
       </div>
       <div id="panel-documents" class="panel">
         <div class="panel-scroll">
-        <h2 style="margin-bottom:1rem">Documents</h2>
-        <p style="color:var(--muted);font-size:0.85rem;margin-bottom:1rem">Upload PDF, DOCX, TXT, XLSX, CSV</p>
+        <h2>Upload Documents</h2>
+        <p class="panel-intro">Add files to your AI knowledge base. Supports PDF, DOCX, TXT, XLSX, CSV.</p>
         <input type="file" id="file-input" accept=".pdf,.docx,.txt,.xlsx,.csv" />
         <div id="doc-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
         <div id="doc-error" class="error"></div>
@@ -111,11 +130,11 @@
       </div>
       <div id="panel-tts" class="panel">
         <div class="panel-scroll tts-panel">
-          <h2 style="margin-bottom:0.5rem">Text to Audio</h2>
-          <p class="tts-intro">Convert any text to downloadable speech. This feature is independent of chat.</p>
+          <h2>Text to Audio</h2>
+          <p class="tts-intro">Convert reports, summaries, policies and generated content into professional speech. This feature is independent of chat.</p>
           <div id="tts-engine-warning" class="tts-warning hidden"></div>
           <div class="form-group">
-            <label for="tts-text">Text</label>
+            <label for="tts-text">Source Content</label>
             <textarea id="tts-text" rows="10" placeholder="Enter the text you want to convert to speech..."></textarea>
             <div class="tts-char-count"><span id="tts-char-current">0</span> / <span id="tts-char-max">3000</span> characters</div>
           </div>
@@ -156,7 +175,7 @@
       </div>
       <div id="panel-presentations" class="panel">
         <div class="panel-scroll pres-panel">
-          <h2 style="margin-bottom:0.5rem">Presentation Builder</h2>
+          <h2>Presentation Builder</h2>
           <p class="pres-intro">Build a slide deck with your text and optional narration. Save your work as a project file on your computer to edit and regenerate later.</p>
           <div id="pres-disabled-warning" class="pres-warning hidden"></div>
           <div class="pres-section">
@@ -252,7 +271,7 @@
       </div>
       <div id="panel-settings" class="panel">
         <div class="panel-scroll">
-          <h2 style="margin-bottom:1rem">Settings</h2>
+          <h2>Settings</h2>
           <div class="settings-account">
             <p class="settings-signed-in">Signed in as <strong id="settings-username"></strong></p>
             <button type="button" id="logout-btn" class="btn-secondary">Logout</button>
@@ -307,6 +326,6 @@
       </div>
     </main>
   </div>
-  <script src="/app.js?v=1.2.1"></script>
+  <script src="/app.js?v=1.3.0"></script>
 </body>
 </html>
