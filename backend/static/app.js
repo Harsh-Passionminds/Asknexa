@@ -18,6 +18,21 @@ let presentationTemplateBlob = null;
 let presentationEditingId = null;
 let presentationGenerating = false;
 let presentationDownloadUrl = null;
+let chatOperationId = null;
+let chatGenerationActive = false;
+
+const PROGRESS_POLL_MS = 500;
+const PROGRESS_MAX_POLLS = 7200; // 60 minutes at 500ms
+const PROGRESS_RECOVERY_POLLS = 120; // extra 60 seconds after main window
+const TRANSIENT_STEP_PREFIXES = ['Reading section ', 'Reading:'];
+
+function sleep(ms) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function isTransientProgressStep(step) {
+  return TRANSIENT_STEP_PREFIXES.some((prefix) => String(step || '').startsWith(prefix));
+}
 
 const PRESENTATION_PROJECT_FORMAT = 'asknexa-presentation-project';
 const PRESENTATION_PROJECT_VERSION = 1;
@@ -98,8 +113,9 @@ async function api(path, opts = {}) {
 }
 
 function userErrorMessage(error, fallback) {
-  const message = error?.message || fallback || 'Request failed';
-  if (isAdmin()) return message;
+  const message = error?.message || '';
+  const defaultFallback = fallback || 'Something went wrong';
+  if (isAdmin()) return message || defaultFallback;
   const safeMessages = [
     'Incorrect password',
     'Current password is incorrect',
@@ -107,14 +123,80 @@ function userErrorMessage(error, fallback) {
     'New passwords do not match',
     'Password does not meet requirements',
     'Session expired',
+    'Select at least one document',
+    'Response generation stopped.',
   ];
   if (
-    safeMessages.some((safe) => message.toLowerCase().includes(safe.toLowerCase())) ||
-    message.startsWith('Password does not meet requirements')
+    message &&
+    (safeMessages.some((safe) => message.toLowerCase().includes(safe.toLowerCase())) ||
+      message.startsWith('Password does not meet requirements'))
   ) {
     return message;
   }
-  return fallback || 'Request failed';
+  return defaultFallback;
+}
+
+function setChatOptionsLocked(locked) {
+  ['use-rag', 'include-suggested', 'show-sources'].forEach((id) => {
+    const el = byId(id);
+    if (el) el.disabled = locked;
+  });
+  ['chat-doc-select-all', 'chat-doc-clear'].forEach((id) => {
+    const el = byId(id);
+    if (el) {
+      el.disabled = locked;
+      el.setAttribute('aria-disabled', locked ? 'true' : 'false');
+    }
+  });
+  document.querySelectorAll('.chat-doc-checkbox').forEach((cb) => {
+    cb.disabled = locked;
+  });
+  const picker = byId('chat-doc-picker');
+  if (picker) picker.classList.toggle('chat-options-locked', locked);
+  const options = byId('chat-options');
+  if (options) options.classList.toggle('chat-options-locked', locked);
+}
+
+function setChatGenerating(generating) {
+  chatGenerationActive = generating;
+  byId('send-btn')?.classList.toggle('hidden', generating);
+  byId('stop-btn')?.classList.toggle('hidden', !generating);
+  const input = byId('chat-input');
+  if (input) input.disabled = generating;
+  setChatOptionsLocked(generating);
+}
+
+async function syncChatAfterStop() {
+  try {
+    const sessions = await api('/chat/sessions');
+    if (sessions.length) {
+      if (!activeSession) activeSession = sessions[0].id;
+      await loadSessions();
+      await loadMessages();
+    } else {
+      activeSession = null;
+      await loadSessions();
+      await loadMessages();
+    }
+  } catch (_) {
+  }
+}
+
+async function stopChat() {
+  if (!chatGenerationActive) return;
+  chatGenerationActive = false;
+  const opId = chatOperationId;
+  setChatGenerating(false);
+  removeThinkingBubble();
+  if (opId) {
+    try {
+      await api(`/progress/${opId}/cancel`, { method: 'POST' });
+    } catch (_) {
+    }
+  }
+  await syncChatAfterStop();
+  showProgress('chat-progress', 0, '');
+  setMsg('chat-error', '');
 }
 
 function showProgress(id, pct, msg, keepVisible = false) {
@@ -304,7 +386,9 @@ async function loadMessages() {
 }
 
 function thinkingBubbleHtml(steps, current) {
-  const completed = (steps || []).map((step) => `<li class="done">${esc(step)}</li>`).join('');
+  const milestones = (steps || []).filter((step) => !isTransientProgressStep(step));
+  const recent = milestones.slice(-4);
+  const completed = recent.map((step) => `<li class="done">${esc(step)}</li>`).join('');
   const active = current ? `<li class="active">${esc(current)}</li>` : '';
   return `<div class="msg assistant thinking" id="chat-thinking">
     <div class="thinking-title">Working on your answer…</div>
@@ -322,25 +406,69 @@ function removeThinkingBubble() {
   byId('chat-thinking')?.remove();
 }
 
-async function trackChatProgress(opId) {
-  for (let i = 0; i < 600; i++) {
-    await new Promise((r) => setTimeout(r, 500));
+async function pollOperationProgress(opId, onUpdate, shouldStop = () => false) {
+  for (let i = 0; i < PROGRESS_MAX_POLLS; i++) {
+    if (shouldStop()) {
+      return { done: true, success: false, cancelled: true };
+    }
+    await sleep(PROGRESS_POLL_MS);
     try {
       const data = await api(`/progress/${opId}/status`);
-      updateThinkingBubble(data.steps, data.message);
-      showProgress('chat-progress', data.progress, data.message);
+      if (shouldStop() || data.cancelled) {
+        return { ...data, done: true, success: false, cancelled: true };
+      }
+      onUpdate?.(data);
       if (data.done) return data;
     } catch {
       break;
     }
   }
+
+  for (let i = 0; i < PROGRESS_RECOVERY_POLLS; i++) {
+    await sleep(PROGRESS_POLL_MS);
+    try {
+      const data = await api(`/progress/${opId}/status`);
+      onUpdate?.(data);
+      if (data.done) return data;
+    } catch {
+      break;
+    }
+  }
+
   return { done: true, success: false, error: 'Progress tracking timed out' };
+}
+
+async function tryRecoverCompletedChat(opId) {
+  try {
+    const data = await api(`/progress/${opId}/status`);
+    if (data.done && data.success && data.result) {
+      return data.result;
+    }
+    await syncChatAfterStop();
+    const box = byId('chat-messages');
+    if (box?.querySelector('.msg.assistant:not(.thinking)')) {
+      return { session_id: activeSession };
+    }
+  } catch (_) {
+  }
+  return null;
+}
+
+async function trackChatProgress(opId) {
+  return pollOperationProgress(
+    opId,
+    (data) => {
+      updateThinkingBubble(data.steps, data.message);
+      showProgress('chat-progress', data.progress, data.message);
+    },
+    () => !chatGenerationActive,
+  );
 }
 
 async function sendChat() {
   const input = byId('chat-input');
   const msg = input?.value.trim();
-  if (!msg) return;
+  if (!msg || chatGenerationActive) return;
   input.value = '';
   const useRag = byId('use-rag')?.checked ?? true;
   let documentIds = null;
@@ -355,6 +483,8 @@ async function sendChat() {
   const includeSuggested = byId('include-suggested')?.checked ?? true;
   const showSources = byId('show-sources')?.checked ?? true;
   showProgress('chat-progress', 5, 'Starting…');
+  setChatGenerating(true);
+  chatOperationId = null;
 
   const box = byId('chat-messages');
   const empty = box?.querySelector('.empty');
@@ -378,10 +508,34 @@ async function sendChat() {
       method: 'POST',
       body: JSON.stringify(payload),
     });
+    chatOperationId = start.operation_id;
+    if (!chatGenerationActive) {
+      try {
+        await api(`/progress/${start.operation_id}/cancel`, { method: 'POST' });
+      } catch (_) {
+      }
+      await syncChatAfterStop();
+      return;
+    }
     const progress = await trackChatProgress(start.operation_id);
     removeThinkingBubble();
 
+    if (progress.cancelled) {
+      await syncChatAfterStop();
+      return;
+    }
+
     if (!progress.success) {
+      if (progress.error === 'Progress tracking timed out') {
+        const recovered = await tryRecoverCompletedChat(start.operation_id);
+        if (recovered) {
+          activeSession = recovered.session_id ?? activeSession;
+          await loadSessions();
+          await loadMessages();
+          showProgress('chat-progress', 100, 'Done');
+          return;
+        }
+      }
       throw new Error(progress.error || 'Failed to get response');
     }
 
@@ -392,8 +546,12 @@ async function sendChat() {
     showProgress('chat-progress', 100, 'Done');
   } catch (e) {
     removeThinkingBubble();
-    setMsg('chat-error', userErrorMessage(e, 'Failed to get response'));
+    await syncChatAfterStop();
+    setMsg('chat-error', userErrorMessage(e, 'Something went wrong'));
     showProgress('chat-progress', 0, '');
+  } finally {
+    setChatGenerating(false);
+    chatOperationId = null;
   }
 }
 
@@ -486,17 +644,9 @@ async function deleteDoc(id) {
 }
 
 async function trackProgress(opId, elId) {
-  for (let i = 0; i < 600; i++) {
-    await new Promise((r) => setTimeout(r, 500));
-    try {
-      const data = await api(`/progress/${opId}/status`);
-      showProgress(elId, data.progress, data.message, !data.done);
-      if (data.done) return data;
-    } catch {
-      break;
-    }
-  }
-  return { done: true, success: false, error: 'Progress tracking timed out' };
+  return pollOperationProgress(opId, (data) => {
+    showProgress(elId, data.progress, data.message, !data.done);
+  });
 }
 
 function voiceIdFromPrefs(accent, gender) {
@@ -1504,13 +1654,14 @@ function bindEvents() {
     showPanel('chat');
   });
   byId('send-btn')?.addEventListener('click', sendChat);
+  byId('stop-btn')?.addEventListener('click', stopChat);
   byId('use-rag')?.addEventListener('change', toggleChatDocPicker);
   byId('chat-doc-select-all')?.addEventListener('click', () => setAllChatDocSelection(true));
   byId('chat-doc-clear')?.addEventListener('click', () => setAllChatDocSelection(false));
   byId('chat-input')?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
-      sendChat();
+      if (!chatGenerationActive) sendChat();
     }
   });
   byId('file-input')?.addEventListener('change', (e) => {

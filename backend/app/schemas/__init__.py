@@ -147,6 +147,7 @@ class ProgressEvent(BaseModel):
     done: bool = False
     success: Optional[bool] = None
     error: Optional[str] = None
+    cancelled: bool = False
     result: Optional[dict] = None
 
 

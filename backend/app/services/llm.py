@@ -2,9 +2,13 @@ from __future__ import annotations
 
 """AskNexa LLM service via local Ollama (offline CPU inference)."""
 
+import asyncio
+
 import httpx
 
 from app.config import get_settings
+from app.core.exceptions import ChatCancelledError
+from app.core.progress import progress_tracker
 
 settings = get_settings()
 
@@ -21,8 +25,12 @@ class OllamaService:
         model: str | None = None,
         system: str | None = None,
         temperature: float = 0.7,
+        operation_id: str | None = None,
     ) -> str:
         """Generate a completion using AskNexa configured Ollama model."""
+        if operation_id and progress_tracker.is_cancelled(operation_id):
+            raise ChatCancelledError()
+
         model_name = model or settings.default_llm_model
         messages = []
         if system:
@@ -31,7 +39,8 @@ class OllamaService:
 
         try:
             async with httpx.AsyncClient(timeout=300.0) as client:
-                response = await client.post(
+                request = client.build_request(
+                    "POST",
                     f"{self.base_url}/api/chat",
                     json={
                         "model": model_name,
@@ -40,6 +49,17 @@ class OllamaService:
                         "options": {"temperature": temperature},
                     },
                 )
+                task = asyncio.create_task(client.send(request))
+                try:
+                    while not task.done():
+                        if operation_id and progress_tracker.is_cancelled(operation_id):
+                            task.cancel()
+                            raise ChatCancelledError()
+                        await asyncio.sleep(0.2)
+                    response = await task
+                except asyncio.CancelledError as exc:
+                    raise ChatCancelledError() from exc
+
                 response.raise_for_status()
                 data = response.json()
                 return data.get("message", {}).get("content", "")

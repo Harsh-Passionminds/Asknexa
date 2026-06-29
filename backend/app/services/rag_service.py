@@ -14,7 +14,7 @@ from app.services.retrieval import (
     load_document_keywords,
     retrieve_for_qa,
 )
-from app.services.chat_progress import report
+from app.services.chat_progress import ensure_not_cancelled, report
 from app.services.synthesis import QA_GROUNDED_SYSTEM, build_qa_prompt, run_synthesis_pipeline
 
 settings = get_settings()
@@ -94,6 +94,7 @@ async def generate_chat_response(
     operation_id: str | None = None,
 ) -> tuple[ChatSession, ChatMessage, ChatMessage, str | None, list[str] | None]:
     """Generate an AskNexa chat response with optional RAG or synthesis pipeline."""
+    ensure_not_cancelled(operation_id)
     session = await get_or_create_session(db, user_id, session_id)
 
     if session.title == "New Chat" and message:
@@ -116,13 +117,19 @@ async def generate_chat_response(
     history = list(reversed(history_result.scalars().all()))
     history_text = _format_history(history) if history else None
 
+    # Release the SQLite write lock before long-running LLM work.
+    await db.commit()
+    ensure_not_cancelled(operation_id)
+
     if prompt_override:
         system = system_override or CHAT_SYSTEM_PROMPT
         prompt = prompt_override
         if history_text:
             prompt = f"Previous conversation:\n{history_text}\n\n{prompt}"
         await report(operation_id, 70, "Writing your answer…")
-        response_text = await ollama_service.generate(prompt, model=model, system=system)
+        response_text = await ollama_service.generate(
+            prompt, model=model, system=system, operation_id=operation_id
+        )
     elif use_rag and is_synthesis_request(message):
         synthesis_mode = "synthesis"
         effective_doc_ids = document_ids
@@ -200,6 +207,7 @@ async def generate_chat_response(
             model=model,
             system=system,
             temperature=settings.rag_qa_temperature,
+            operation_id=operation_id,
         )
     else:
         await report(operation_id, 40, "Thinking about your question…")
@@ -208,7 +216,9 @@ async def generate_chat_response(
         if history_text:
             prompt = f"Previous conversation:\n{history_text}\n\n{prompt}"
         await report(operation_id, 80, "Writing your answer…")
-        response_text = await ollama_service.generate(prompt, model=model, system=system)
+        response_text = await ollama_service.generate(
+            prompt, model=model, system=system, operation_id=operation_id
+        )
 
     assistant_msg = ChatMessage(session_id=session.id, role="assistant", content=response_text)
     db.add(assistant_msg)

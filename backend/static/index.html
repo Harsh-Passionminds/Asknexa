@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>AskNexa</title>
-  <link rel="stylesheet" href="/style.css?v=1.3.0" />
+  <link rel="stylesheet" href="/style.css?v=1.3.1" />
 </head>
 <body>
   <!-- AskNexa login -->
@@ -82,7 +82,7 @@
           <div class="chat-footer">
             <div id="chat-progress" class="hidden"><div class="progress"><div class="progress-bar"></div></div><div class="progress-msg"></div></div>
             <div id="chat-error" class="error"></div>
-            <div class="chat-options">
+            <div id="chat-options" class="chat-options">
               <div class="chat-rag-toggle">
                 <input type="checkbox" id="use-rag" checked />
                 <label for="use-rag">Use uploaded documents</label>
@@ -113,6 +113,7 @@
             <div class="chat-input-row">
               <textarea id="chat-input" rows="2" placeholder="Ask Nexa anything about your documents..."></textarea>
               <button type="button" id="send-btn" class="btn-primary">Send</button>
+              <button type="button" id="stop-btn" class="btn-stop hidden">Stop</button>
             </div>
           </div>
         </div>
@@ -326,6 +327,6 @@
       </div>
     </main>
   </div>
-  <script src="/app.js?v=1.3.0"></script>
+  <script src="/app.js?v=1.3.2"></script>
 </body>
 </html>

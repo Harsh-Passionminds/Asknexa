@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from app.core.auth import get_current_user, sanitize_error_for_user
+from app.core.exceptions import ChatCancelledError
 from app.core.documents import validate_owned_document_ids
 from app.core.progress import progress_tracker
 from app.database import AsyncSessionLocal, get_db
@@ -72,6 +73,17 @@ async def _run_chat_background(
                 done=True,
                 success=True,
                 result=result,
+            )
+        except ChatCancelledError:
+            await db.rollback()
+            await progress_tracker.update(
+                operation_id,
+                100,
+                "Response stopped",
+                done=True,
+                success=False,
+                cancelled=True,
+                error="Response generation stopped.",
             )
         except Exception as exc:
             await db.rollback()

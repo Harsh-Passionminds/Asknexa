@@ -102,4 +102,4 @@ def sanitize_error_for_user(error: Exception, is_admin: bool) -> str:
     """Return full error for admin, generic message for regular AskNexa users."""
     if is_admin:
         return str(error)
-    return "Operation failed. Please contact your administrator."
+    return "Something went wrong."

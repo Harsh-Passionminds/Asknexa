@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.config import get_settings
-from app.services.chat_progress import report, section_label
+from app.services.chat_progress import ensure_not_cancelled, report, section_progress_message
 from app.services.llm import ollama_service
 from app.services.retrieval import (
     load_document_keywords,
@@ -91,6 +91,7 @@ async def harvest_section_facts(
     section: dict,
     chunks: list[dict],
     model: str,
+    operation_id: str | None = None,
 ) -> list[HarvestedFact]:
     if not chunks:
         return []
@@ -110,6 +111,7 @@ async def harvest_section_facts(
         model=model,
         system="You extract facts from documents. Output valid JSON only. Do not invent facts.",
         temperature=settings.rag_fact_temperature,
+        operation_id=operation_id,
     )
     facts_raw = _extract_json_array(raw)
     harvested: list[HarvestedFact] = []
@@ -182,6 +184,7 @@ async def compose_grounded_output(
     facts: list[HarvestedFact],
     model: str,
     show_sources: bool,
+    operation_id: str | None = None,
 ) -> str:
     facts_text = _format_facts_for_compose(facts, show_sources)
     prompt = (
@@ -197,10 +200,16 @@ async def compose_grounded_output(
         model=model,
         system=GROUNDED_COMPOSE_SYSTEM,
         temperature=settings.rag_compose_temperature,
+        operation_id=operation_id,
     )
 
 
-async def compose_enhancement_output(user_request: str, grounded: str, model: str) -> str:
+async def compose_enhancement_output(
+    user_request: str,
+    grounded: str,
+    model: str,
+    operation_id: str | None = None,
+) -> str:
     prompt = (
         f"User request:\n{user_request}\n\n"
         "Grounded content already created:\n"
@@ -213,6 +222,7 @@ async def compose_enhancement_output(user_request: str, grounded: str, model: st
         model=model,
         system=ENHANCEMENT_SYSTEM,
         temperature=settings.rag_enhancement_temperature,
+        operation_id=operation_id,
     )
 
 
@@ -241,7 +251,7 @@ async def run_synthesis_pipeline(
         chunks = retrieve_for_qa(message, user_id, document_ids, keywords)
         pseudo_section = {"title": "Document", "filename": "", "document_id": document_ids[0]}
         await report(operation_id, 50, "Pulling out key facts…")
-        facts = await harvest_section_facts(pseudo_section, chunks, model)
+        facts = await harvest_section_facts(pseudo_section, chunks, model, operation_id)
         verified, warnings = verify_facts(facts, chunks)
         coverage.extend(warnings)
         all_facts = verified
@@ -249,18 +259,19 @@ async def run_synthesis_pipeline(
     else:
         total = max(len(sections), 1)
         for index, section in enumerate(sections, start=1):
+            ensure_not_cancelled(operation_id)
             pct = 20 + (index / total) * 45
             await report(
                 operation_id,
                 pct,
-                f"Reading: {section_label(section['title'])}",
+                section_progress_message(index, total, section["title"]),
             )
             chunks = retrieve_for_section(section, message, user_id, keywords)
             all_chunks.extend(chunks)
             if not chunks:
                 coverage.append(f"SKIPPED (no chunks): {section['title']}")
                 continue
-            facts = await harvest_section_facts(section, chunks, model)
+            facts = await harvest_section_facts(section, chunks, model, operation_id)
             verified, warnings = verify_facts(facts, chunks)
             coverage.extend(warnings)
             all_facts.extend(verified)
@@ -276,12 +287,12 @@ async def run_synthesis_pipeline(
         )
 
     await report(operation_id, 78, "Writing your content…")
-    grounded = await compose_grounded_output(message, all_facts, model, show_sources)
+    grounded = await compose_grounded_output(message, all_facts, model, show_sources, operation_id)
     output_parts = [grounded]
 
     if include_suggested:
         await report(operation_id, 88, "Adding optional suggestions…")
-        enhancement = await compose_enhancement_output(message, grounded, model)
+        enhancement = await compose_enhancement_output(message, grounded, model, operation_id)
         output_parts.append(
             "## Suggested enhancement content (not from source document)\n\n" + enhancement.strip()
         )

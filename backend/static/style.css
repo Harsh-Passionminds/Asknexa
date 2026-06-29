@@ -585,6 +585,32 @@ label { font-size: 0.8rem; color: var(--muted); }
 }
 .chat-option-item input { width: auto; margin: 0; accent-color: var(--primary); }
 
+.chat-options.chat-options-locked,
+.chat-doc-picker.chat-options-locked {
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.chat-options-locked .chat-doc-item {
+  cursor: not-allowed;
+}
+
+.btn-stop {
+  background: #dc2626;
+  color: #fff;
+  font-weight: 600;
+  flex-shrink: 0;
+  height: 40px;
+  border-radius: var(--radius-md);
+  padding: 0 1.1rem;
+}
+.btn-stop:hover { background: #ef4444; }
+
+.chat-input-row textarea:disabled {
+  opacity: 0.7;
+  cursor: not-allowed;
+}
+
 .chat-input-row {
   display: flex;
   gap: 0.5rem;

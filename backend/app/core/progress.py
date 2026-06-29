@@ -3,10 +3,21 @@ from __future__ import annotations
 """AskNexa progress tracking for long-running UI operations."""
 
 import asyncio
+import re
 import uuid
 from dataclasses import dataclass, field
 
 from app.schemas import ProgressEvent
+
+# Section-by-section updates are transient — keep only the latest in the UI.
+_TRANSIENT_STEP_PREFIXES = (
+    "Reading section ",
+    "Reading:",
+)
+
+
+def _is_transient_step(message: str) -> bool:
+    return any(message.startswith(prefix) for prefix in _TRANSIENT_STEP_PREFIXES)
 
 
 @dataclass
@@ -20,6 +31,7 @@ class OperationState:
     done: bool = False
     success: bool | None = None
     error: str | None = None
+    cancelled: bool = False
     result: dict | None = None
     subscribers: list[asyncio.Queue] = field(default_factory=list)
 
@@ -39,6 +51,18 @@ class ProgressTracker:
     def get(self, operation_id: str) -> OperationState | None:
         return self._operations.get(operation_id)
 
+    def is_cancelled(self, operation_id: str) -> bool:
+        state = self._operations.get(operation_id)
+        return bool(state and state.cancelled)
+
+    def cancel(self, operation_id: str) -> bool:
+        """Mark an in-progress operation as cancelled. Returns False if not found or already done."""
+        state = self._operations.get(operation_id)
+        if not state or state.done:
+            return False
+        state.cancelled = True
+        return True
+
     async def update(
         self,
         operation_id: str,
@@ -47,6 +71,7 @@ class ProgressTracker:
         done: bool = False,
         success: bool | None = None,
         error: str | None = None,
+        cancelled: bool = False,
         result: dict | None = None,
     ) -> None:
         """Update progress and notify all subscribers."""
@@ -54,18 +79,21 @@ class ProgressTracker:
         if not state:
             return
 
-        if state.message and state.message != message and state.message not in state.steps:
-            state.steps.append(state.message)
+        if state.message and state.message != message:
+            if not _is_transient_step(state.message) and state.message not in state.steps:
+                state.steps.append(state.message)
 
         state.progress = min(max(progress, 0.0), 100.0)
         state.message = message
         state.done = done
         state.success = success
         state.error = error
+        if cancelled:
+            state.cancelled = True
         if result is not None:
             state.result = result
 
-        if done and message and message not in state.steps:
+        if done and message and message not in state.steps and not _is_transient_step(message):
             state.steps.append(message)
 
         event = ProgressEvent(
@@ -76,6 +104,7 @@ class ProgressTracker:
             done=state.done,
             success=state.success,
             error=state.error,
+            cancelled=state.cancelled,
             result=state.result,
         )
         for queue in state.subscribers:

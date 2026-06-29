@@ -6,7 +6,7 @@ import asyncio
 import json
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, status
 from sse_starlette.sse import EventSourceResponse
 
 from app.core.auth import get_current_user
@@ -14,6 +14,17 @@ from app.core.progress import progress_tracker
 from app.models.orm import User
 
 router = APIRouter(prefix="/progress", tags=["AskNexa Progress"])
+
+
+@router.post("/{operation_id}/cancel")
+async def cancel_operation(
+    operation_id: str,
+    current_user: Annotated[User, Depends(get_current_user)],
+):
+    """Stop an in-progress AskNexa operation (e.g. chat generation)."""
+    if not progress_tracker.cancel(operation_id):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Operation not found or already finished")
+    return {"success": True, "operation_id": operation_id}
 
 
 @router.get("/{operation_id}/status")
@@ -24,7 +35,7 @@ async def get_progress_status(
     """Poll AskNexa operation progress (fallback when SSE parsing fails)."""
     state = progress_tracker.get(operation_id)
     if not state:
-        return {"operation_id": operation_id, "progress": 0, "message": "Unknown", "steps": [], "done": True, "success": False, "error": "Operation not found"}
+        return {"operation_id": operation_id, "progress": 0, "message": "Unknown", "steps": [], "done": True, "success": False, "cancelled": False, "error": "Operation not found"}
     return {
         "operation_id": operation_id,
         "progress": state.progress,
@@ -33,6 +44,7 @@ async def get_progress_status(
         "done": state.done,
         "success": state.success,
         "error": state.error,
+        "cancelled": state.cancelled,
         "result": state.result,
     }
 
