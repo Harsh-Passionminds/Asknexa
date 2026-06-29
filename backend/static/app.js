@@ -381,8 +381,60 @@ async function loadMessages() {
     return;
   }
   const msgs = await api(`/chat/sessions/${activeSession}`);
-  box.innerHTML = msgs.map((m) => `<div class="msg ${m.role}">${esc(m.content)}</div>`).join('');
+  box.innerHTML = msgs.map((m) => chatMessageHtml(m.role, m.content)).join('');
   box.scrollTop = box.scrollHeight;
+}
+
+function chatMessageHtml(role, content) {
+  const body = esc(content);
+  if (role === 'assistant') {
+    return `<div class="msg assistant">
+      <div class="msg-body">
+        <div class="msg-content">${body}</div>
+        <button type="button" class="msg-copy-btn" title="Copy response" aria-label="Copy response">Copy</button>
+      </div>
+    </div>`;
+  }
+  return `<div class="msg user"><div class="msg-content">${body}</div></div>`;
+}
+
+async function copyTextToClipboard(text) {
+  if (!text) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.left = '-9999px';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      return document.execCommand('copy');
+    } catch {
+      return false;
+    } finally {
+      document.body.removeChild(ta);
+    }
+  }
+}
+
+function handleChatCopyClick(event) {
+  const btn = event.target.closest('.msg-copy-btn');
+  if (!btn) return;
+  const content = btn.closest('.msg')?.querySelector('.msg-content')?.textContent;
+  if (!content) return;
+  const original = btn.textContent;
+  copyTextToClipboard(content).then((ok) => {
+    btn.textContent = ok ? 'Copied!' : 'Failed';
+    btn.classList.toggle('msg-copy-btn-failed', !ok);
+    setTimeout(() => {
+      btn.textContent = original;
+      btn.classList.remove('msg-copy-btn-failed');
+    }, 1500);
+  });
 }
 
 function thinkingBubbleHtml(steps, current) {
@@ -490,7 +542,7 @@ async function sendChat() {
   const empty = box?.querySelector('.empty');
   if (empty) empty.remove();
   if (box) {
-    box.insertAdjacentHTML('beforeend', `<div class="msg user">${esc(msg)}</div>`);
+    box.insertAdjacentHTML('beforeend', chatMessageHtml('user', msg));
     box.insertAdjacentHTML('beforeend', thinkingBubbleHtml([], 'Reading your question…'));
     box.scrollTop = box.scrollHeight;
   }
@@ -1655,6 +1707,7 @@ function bindEvents() {
   });
   byId('send-btn')?.addEventListener('click', sendChat);
   byId('stop-btn')?.addEventListener('click', stopChat);
+  byId('chat-messages')?.addEventListener('click', handleChatCopyClick);
   byId('use-rag')?.addEventListener('change', toggleChatDocPicker);
   byId('chat-doc-select-all')?.addEventListener('click', () => setAllChatDocSelection(true));
   byId('chat-doc-clear')?.addEventListener('click', () => setAllChatDocSelection(false));
