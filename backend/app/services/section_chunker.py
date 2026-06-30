@@ -107,6 +107,11 @@ def chunk_structured_document(document: StructuredDocument) -> tuple[list[Indexe
             "sections": sections_meta,
             "keywords": document.keywords,
             "version": 1,
+            "ocr": (
+                document.ocr_stats.to_dict()
+                if document.ocr_stats and hasattr(document.ocr_stats, "to_dict")
+                else None
+            ),
         }
     )
     return indexed_chunks, section_index

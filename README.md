@@ -18,6 +18,7 @@
 - **Admin error visibility** — admins see detailed errors; regular users see success/failure only
 - **Bundled static UI** — works without Node.js on the target server (`backend/static/`)
 - **Text to Audio** — standalone offline speech synthesis (American/British English, male/female voices, downloadable WAV)
+- **Image text (OCR)** — optional Tesseract extraction from embedded images in DOCX/PDF at upload time
 - **Presentation Builder** — build `.pptx` slide decks with optional narration; **export/import projects** on your computer; custom output filename
 
 ## Architecture
@@ -84,6 +85,9 @@ Install venv support (required on Debian/Ubuntu):
 sudo apt update
 sudo apt install -y python3 python3-pip python3.12-venv
 # Replace 3.12 with your Python minor version
+
+# Optional: extract text from images inside DOCX/PDF during indexing
+sudo apt install -y tesseract-ocr tesseract-ocr-eng
 ```
 
 ---
@@ -108,6 +112,9 @@ bash scripts/download_bundle_linux.sh
 
 # 5. Install AskNexa (run WITHOUT sudo for venv; script uses sudo only for systemd)
 bash scripts/install.sh
+
+# If you only need to refresh Python deps (e.g. after upgrade):
+# source venv/bin/activate && pip install -r backend/requirements.txt
 
 # 6. Start service
 sudo systemctl start asknexa
@@ -271,7 +278,7 @@ Admin users can:
 - Add and deactivate users
 - Select the active LLM model
 - Set **max slides per presentation** (Presentation Builder limit)
-- View system health, Ollama status, TTS/Piper status, and their own indexed chunk count
+- View system health, Ollama status, TTS/Piper status, OCR status, and their own indexed chunk count
 - See detailed error messages (regular users see generic messages only)
 
 Admin users **cannot** see other users' documents, chat sessions, or RAG data.
@@ -307,6 +314,7 @@ After upgrading to v1.0.1+, users must **logout and login again** to receive a n
 | Narration missing in presentation | Confirm slide list shows **With narration**; test **Text to Audio**; open `.pptx` in **PowerPoint desktop** (not Google Drive) |
 | No speaker icon in Google Drive | Expected — download `.pptx` and open in Microsoft PowerPoint |
 | `Narration is not available` | Install Piper + voice models (`models/piper/`, `models/tts/`); see DEVELOPER.md |
+| Image text not in answers | Install `tesseract-ocr`; admin health **Image text (OCR)** must be OK; **re-index** the document |
 | Presentation service won't start after upgrade | Re-run `bash scripts/install.sh` so `python-pptx` is installed in venv |
 
 ---
@@ -322,6 +330,8 @@ Environment variables (set in `.env` or systemd service):
 | `ASKNEXA_OLLAMA_BASE_URL` | `http://127.0.0.1:11434` | Ollama API URL |
 | `ASKNEXA_EMBEDDING_MODEL_PATH` | `models/embeddings/all-MiniLM-L6-v2` | Local embedding model |
 | `ASKNEXA_TTS_ENABLED` | `true` | Enable Text to Audio and presentation narration |
+| `ASKNEXA_OCR_ENABLED` | `true` | Enable image text extraction at document ingest |
+| `ASKNEXA_OCR_LANGUAGES` | `eng` | Tesseract language pack(s), e.g. `eng+fra` |
 | `ASKNEXA_PRESENTATION_ENABLED` | `true` | Enable Presentation Builder |
 | `ASKNEXA_PRESENTATION_DEFAULT_MAX_SLIDES` | `30` | Default max slides (admin can override in Settings) |
 

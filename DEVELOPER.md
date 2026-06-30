@@ -188,6 +188,23 @@ SentenceTransformer('all-MiniLM-L6-v2').save('models/embeddings/all-MiniLM-L6-v2
 bash scripts/start_dev.sh
 ```
 
+**Optional — image text (OCR) at document ingest** (DOCX/PDF embedded images):
+
+```bash
+# macOS
+brew install tesseract
+
+# Debian/Ubuntu
+sudo apt install -y tesseract-ocr tesseract-ocr-eng
+
+# Verify
+tesseract --version
+```
+
+Python deps (`pytesseract`, `Pillow`) are in `backend/requirements.txt`. OCR runs at **upload/re-index** time only (not during chat). Admin **Settings → Health** shows OCR status. Re-index existing documents after enabling OCR.
+
+Environment overrides (optional): `ASKNEXA_OCR_ENABLED`, `ASKNEXA_OCR_LANGUAGES` (default `eng`), `ASKNEXA_OCR_TESSERACT_CMD` (non-standard binary path).
+
 Optional React frontend (separate terminal):
 
 ```bash
@@ -202,6 +219,7 @@ npm run dev   # http://localhost:5173 — proxies /api to :8080
 # On target Linux server
 cd /opt/AskNexa
 sudo apt install -y python3 python3-pip python3.12-venv   # match your Python version
+sudo apt install -y tesseract-ocr tesseract-ocr-eng       # optional: image text in DOCX/PDF
 
 chmod +x scripts/*.sh
 bash scripts/download_bundle_linux.sh   # downloads wheels into bundle/
@@ -780,26 +798,30 @@ Interactive API docs: `http://<host>:8080/docs` (when server is running).
 ```
 Upload file (per user)
     ↓
-ingestion.py           → save to data/uploads/user_{id}/
+ingestion.py              → save to data/uploads/user_{id}/
     ↓
-document_processor.py  → extract text
+structured_document.py    → extract paragraphs/headings (DOCX, PDF, etc.)
     ↓
-chunker.py             → split into overlapping chunks
+ocr_enrichment.py         → optional Tesseract OCR on embedded images (DOCX/PDF)
     ↓
-embeddings.py          → sentence-transformers encode
+section_chunker.py        → section-aware chunks + section_index JSON (incl. OCR stats)
     ↓
-vector_store.py        → ChromaDB index with user_id metadata
+embeddings.py             → sentence-transformers encode
+    ↓
+vector_store.py           → ChromaDB index with user_id metadata
     ↓
 Chat query (same user)
     ↓
 vector_store.search_similar(query, user_id)  → top-k chunks (user-scoped)
     ↓
-rag_service.py         → build prompt with DOCUMENT EXCERPTS
+rag_service.py            → build prompt with DOCUMENT EXCERPTS
     ↓
-llm.py                 → Ollama generate
+llm.py                    → Ollama generate
     ↓
 Response to user
 ```
+
+**OCR notes:** Images are only indexed when Tesseract confidence gates pass (see `backend/app/services/ocr_service.py`). Low-quality, tiny, or duplicate image text is skipped. OCR blocks are tagged `source=image_ocr` in structured extraction and appear in chunks as `[Text from image — …]`.
 
 **Data locations on target:**
 - Uploads: `data/uploads/user_{id}/` (per user)
@@ -915,6 +937,8 @@ sudo systemctl restart asknexa
 - [ ] User A cannot see User B's documents or chat sessions
 - [ ] Logout/login clears previous user's UI state
 - [ ] Admin health shows `indexed_chunks > 0` after that admin uploads a document
+- [ ] **OCR (optional):** `tesseract --version` works; admin health shows **Image text (OCR): OK**
+- [ ] Re-index DOCX/PDF with text-in-images after enabling OCR; progress shows image OCR step
 - [ ] `python-pptx` installed in venv (`venv/bin/python -c "import pptx"`)
 - [ ] **Presentations** panel loads; generate without template produces black-theme `.pptx`
 - [ ] Narration: Piper OK in admin health; slide with narrator text plays in **PowerPoint desktop**
@@ -1270,6 +1294,6 @@ In browser DevTools → **Network** → `POST /api/presentations/generate` → r
 
 ## Version
 
-This guide applies to **AskNexa v1.2.0**.
+This guide applies to **AskNexa v1.3.0**.
 
 See [CHANGELOG.md](CHANGELOG.md) for release history and [README.md](README.md) for user-facing installation instructions.

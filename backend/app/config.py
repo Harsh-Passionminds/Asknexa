@@ -17,7 +17,7 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="ASKNEXA_", env_file=".env")
 
     app_name: str = "AskNexa"
-    app_version: str = "1.2.0"
+    app_version: str = "1.3.0"
     secret_key: str = "asknexa-change-me-in-production-use-openssl-rand"
     algorithm: str = "HS256"
     access_token_expire_minutes: int = 480
@@ -76,6 +76,17 @@ class Settings(BaseSettings):
     tts_output_format: str = "wav"
     tts_timeout_seconds: int = 600
     tts_job_ttl_hours: int = 24
+
+    # OCR (Tesseract at ingest time; CPU-only)
+    ocr_enabled: bool = True
+    ocr_languages: str = "eng"
+    ocr_tesseract_cmd: str = ""
+    ocr_min_mean_confidence: float = 75.0
+    ocr_min_word_confidence: float = 60.0
+    ocr_min_chars: int = 15
+    ocr_min_word_quality_ratio: float = 0.5
+    ocr_skip_small_images_px: int = 80
+    ocr_max_images_per_document: int = 50
 
     # Presentation builder (offline, python-pptx + optional Piper audio)
     presentation_enabled: bool = True

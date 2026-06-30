@@ -190,6 +190,7 @@ async def system_health(
     """Check AskNexa system health (admin only, shows detailed status)."""
     ollama_ok = await ollama_service.health_check()
     from app.services.vector_store import get_indexed_chunk_count
+    from app.core.ocr import ocr_engine_ready, ocr_unavailable_reason, tesseract_is_available
     from app.core.tts import any_voice_available, narration_unavailable_reason, piper_is_available, tts_engine_ready
 
     return {
@@ -201,5 +202,10 @@ async def system_health(
         "tts_piper_installed": piper_is_available(),
         "tts_voices_available": any_voice_available(),
         "tts_unavailable_reason": narration_unavailable_reason(),
+        "ocr_enabled": settings.ocr_enabled,
+        "ocr_available": ocr_engine_ready(),
+        "ocr_tesseract_installed": tesseract_is_available(),
+        "ocr_unavailable_reason": ocr_unavailable_reason(),
+        "ocr_languages": settings.ocr_languages,
         "indexed_chunks": get_indexed_chunk_count(admin.id),
     }

@@ -18,6 +18,7 @@ class DocumentBlock:
     section_title: str
     heading_level: int = 0
     page_number: int | None = None
+    source: str = "text"
 
 
 @dataclass
@@ -26,6 +27,7 @@ class StructuredDocument:
 
     blocks: list[DocumentBlock] = field(default_factory=list)
     keywords: list[str] = field(default_factory=list)
+    ocr_stats: object | None = None
 
 
 _HEADING_RE = re.compile(r"^(#{1,6}\s+|[0-9]+(?:\.[0-9]+)*[\.\)]\s+)(.+)$")

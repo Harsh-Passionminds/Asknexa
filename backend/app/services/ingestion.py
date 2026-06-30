@@ -33,6 +33,8 @@ async def _index_document_record(
     doc: Document,
     file_path: Path,
     operation_id: str,
+    *,
+    is_reindex: bool = False,
 ) -> Document:
     """Extract, chunk, and index content for an existing document row."""
     doc.status = "processing"
@@ -56,6 +58,10 @@ async def _index_document_record(
             if not text.strip():
                 raise ValueError("No text content could be extracted from document")
             structured.blocks = [DocumentBlock(text=text.strip(), section_title="Document")]
+
+        from app.services.ocr_enrichment import enrich_structured_document_with_ocr
+
+        structured = await enrich_structured_document_with_ocr(structured, file_path, operation_id)
 
         await progress_tracker.update(operation_id, 40, "Splitting document into section-aware chunks...")
         indexed_chunks, section_index = chunk_structured_document(structured)
@@ -88,8 +94,20 @@ async def _index_document_record(
         doc.section_index = section_index
         doc.error_message = None
 
+        done_msg = (
+            "Document re-indexed with latest section-aware indexing"
+            if is_reindex
+            else "Document indexed successfully"
+        )
+        if structured.ocr_stats and getattr(structured.ocr_stats, "images_indexed", 0) > 0:
+            stats = structured.ocr_stats
+            done_msg = (
+                f"{done_msg} "
+                f"(image text: {stats.images_indexed} of {stats.images_found} images)"
+            )
+
         await progress_tracker.update(
-            operation_id, 100, "Document indexed successfully", done=True, success=True
+            operation_id, 100, done_msg, done=True, success=True
         )
         return doc
 
@@ -138,7 +156,7 @@ async def reindex_document(
     """Re-index an existing document from its stored file."""
     op_id = operation_id or progress_tracker.create_operation()
     file_path = resolve_document_path(doc)
-    return await _index_document_record(db, doc, file_path, op_id)
+    return await _index_document_record(db, doc, file_path, op_id, is_reindex=True)
 
 
 async def save_upload_file(content: bytes, original_name: str, user_id: int) -> Path:

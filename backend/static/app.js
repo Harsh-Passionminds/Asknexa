@@ -159,8 +159,15 @@ function setChatOptionsLocked(locked) {
 
 function setChatGenerating(generating) {
   chatGenerationActive = generating;
-  byId('send-btn')?.classList.toggle('hidden', generating);
-  byId('stop-btn')?.classList.toggle('hidden', !generating);
+  const sendBtn = byId('send-btn');
+  const stopBtn = byId('stop-btn');
+  if (generating) {
+    sendBtn?.classList.add('hidden');
+    stopBtn?.classList.remove('hidden');
+  } else {
+    sendBtn?.classList.remove('hidden');
+    stopBtn?.classList.add('hidden');
+  }
   const input = byId('chat-input');
   if (input) input.disabled = generating;
   setChatOptionsLocked(generating);
@@ -637,7 +644,13 @@ async function reindexDoc(id) {
     await loadChatDocuments();
 
     if (result?.success) {
-      setMsg('doc-success', '✓ Document re-indexed with latest section-aware indexing.');
+      setMsg(
+        'doc-success',
+        documentIndexSuccessMessage(
+          result,
+          '✓ Document re-indexed with latest section-aware indexing.',
+        ),
+      );
       showProgress('doc-progress', 100, 'Complete', true);
     } else {
       const errText = isAdmin() ? (result?.error || 'Re-indexing failed') : 'Document re-indexing failed';
@@ -671,7 +684,13 @@ async function uploadDoc(file) {
     await loadChatDocuments();
 
     if (result?.success) {
-      setMsg('doc-success', `✓ ${file.name} indexed successfully and ready for chat.`);
+      setMsg(
+        'doc-success',
+        documentIndexSuccessMessage(
+          result,
+          `✓ ${file.name} indexed successfully and ready for chat.`,
+        ),
+      );
       showProgress('doc-progress', 100, 'Complete', true);
     } else {
       const errText = isAdmin() ? (result?.error || 'Processing failed') : 'Document processing failed';
@@ -693,6 +712,13 @@ async function deleteDoc(id) {
   } catch (e) {
     setMsg('doc-error', userErrorMessage(e, 'Delete failed'));
   }
+}
+
+function documentIndexSuccessMessage(result, defaultMsg) {
+  const progressMsg = (result?.message || '').trim();
+  const ocrMatch = progressMsg.match(/\(image text: \d+ of \d+ images\)/i);
+  if (!ocrMatch) return defaultMsg;
+  return `${defaultMsg.replace(/\.\s*$/, '')} ${ocrMatch[0]}.`;
 }
 
 async function trackProgress(opId, elId) {
@@ -1596,6 +1622,10 @@ async function loadAdmin() {
        ${health.tts_unavailable_reason ? `<p>TTS note: ${esc(health.tts_unavailable_reason)}</p>` : ''}
        <p>Piper engine: ${health.tts_piper_installed ? 'Found' : 'Missing'}</p>
        <p>Voice models: ${health.tts_voices_available ? 'Available' : 'Missing'}</p>
+       <p>Image text (OCR): ${health.ocr_available ? 'OK' : 'Not ready'}</p>
+       ${health.ocr_unavailable_reason ? `<p>OCR note: ${esc(health.ocr_unavailable_reason)}</p>` : ''}
+       <p>Tesseract: ${health.ocr_tesseract_installed ? 'Found' : 'Missing'}</p>
+       ${health.ocr_languages ? `<p>OCR languages: ${esc(health.ocr_languages)}</p>` : ''}
        <p>Indexed chunks: ${health.indexed_chunks ?? 0}</p>`;
   }
   const sel = byId('model-select');
