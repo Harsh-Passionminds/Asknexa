@@ -20,6 +20,14 @@ let presentationGenerating = false;
 let presentationDownloadUrl = null;
 let chatOperationId = null;
 let chatGenerationActive = false;
+const chatMessagesById = new Map();
+
+const DEFAULT_PRESENTATION_LIMITS = {
+  max_slides: 30,
+  max_title_chars: 200,
+  max_body_chars: 4000,
+  max_narrator_chars: 3000,
+};
 
 const PROGRESS_POLL_MS = 500;
 const PROGRESS_MAX_POLLS = 7200; // 60 minutes at 500ms
@@ -37,6 +45,8 @@ function isTransientProgressStep(step) {
 const PRESENTATION_PROJECT_FORMAT = 'asknexa-presentation-project';
 const PRESENTATION_PROJECT_VERSION = 1;
 const PRESENTATION_TEMPLATE_EMBED_MAX_BYTES = 8 * 1024 * 1024;
+const PRESENTATION_BLOCK_RE = /```asknexa-presentation\s*\n([\s\S]*?)\n```/i;
+const LOOSE_JSON_SLIDES_RE = /\{[\s\S]*"slides"[\s\S]*\}/;
 
 const isAdmin = () => user?.role === 'admin';
 
@@ -272,6 +282,7 @@ function logout() {
     clearDocumentsUI();
     clearTtsUI();
     clearPresentationUI();
+    chatMessagesById.clear();
   } finally {
     loggingOut = false;
   }
@@ -293,10 +304,11 @@ async function initApp() {
   const chatMessages = byId('chat-messages');
   if (chatMessages) {
     chatMessages.innerHTML =
-      '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>';
+      '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p><p class="empty-hint">Tip: ask for a slide deck from your documents, then use <strong>Export deck</strong> on the reply to open it in Presentations.</p></div>';
   }
 
   try {
+    await ensurePresentationLimits();
     await loadSessions();
   } catch (e) {
     const list = byId('session-list');
@@ -318,17 +330,59 @@ async function loadSessions() {
   }
 
   list.innerHTML = sessions.map((s) =>
-    `<div class="session-item ${s.id === activeSession ? 'active' : ''}" data-id="${s.id}">${esc(s.title)}</div>`
+    `<div class="session-item ${s.id === activeSession ? 'active' : ''}" data-id="${s.id}">
+      <span class="session-item-title" title="${esc(s.title)}">${esc(s.title)}</span>
+      <button type="button" class="session-delete-btn" data-session-delete="${s.id}" title="Delete chat" aria-label="Delete chat">×</button>
+    </div>`
   ).join('');
 
   list.querySelectorAll('.session-item[data-id]').forEach((item) => {
-    item.onclick = () => {
+    item.addEventListener('click', (event) => {
+      if (event.target.closest('.session-delete-btn')) return;
       activeSession = Number(item.dataset.id);
       loadMessages();
       loadSessions();
       showPanel('chat');
-    };
+    });
   });
+
+  list.querySelectorAll('[data-session-delete]').forEach((btn) => {
+    btn.addEventListener('click', (event) => {
+      deleteChatSession(Number(btn.dataset.sessionDelete), event);
+    });
+  });
+}
+
+async function deleteChatSession(sessionId, event) {
+  event?.stopPropagation();
+  event?.preventDefault();
+  if (!window.confirm('Delete this chat from your history?')) return;
+
+  setMsg('chat-error', '');
+  try {
+    await api(`/chat/sessions/${sessionId}`, { method: 'DELETE' });
+
+    if (activeSession === sessionId) {
+      activeSession = null;
+      chatMessagesById.clear();
+      await loadMessages();
+    }
+
+    const sessions = await api('/chat/sessions');
+    if (!sessions.length) {
+      await loadSessions();
+      return;
+    }
+
+    if (!activeSession) {
+      activeSession = sessions[0].id;
+      await loadMessages();
+    }
+
+    await loadSessions();
+  } catch (e) {
+    setMsg('chat-error', userErrorMessage(e, 'Could not delete chat'));
+  }
 }
 
 async function loadChatDocuments() {
@@ -380,25 +434,266 @@ function getSelectedDocumentIds() {
   return selected;
 }
 
+async function ensurePresentationLimits() {
+  if (presentationConfig) return presentationConfig;
+  try {
+    presentationConfig = await api('/presentations/config');
+  } catch {
+    presentationConfig = null;
+  }
+  return presentationConfig;
+}
+
+function getPresentationLimits() {
+  if (!presentationConfig) return { ...DEFAULT_PRESENTATION_LIMITS };
+  return {
+    max_slides: presentationConfig.max_slides,
+    max_title_chars: presentationConfig.max_title_chars,
+    max_body_chars: presentationConfig.max_body_chars,
+    max_narrator_chars: presentationConfig.max_narrator_chars,
+  };
+}
+
+function contentLooksLikePresentationJson(text) {
+  const stripped = (text || '').trim();
+  if (!stripped) return false;
+  if (PRESENTATION_BLOCK_RE.test(stripped)) return true;
+  if (/```(?:json|asknexa-presentation)?\s*\n[\s\S]*?\n```/i.test(stripped)) return true;
+  if (stripped.startsWith('{') && stripped.includes('"slides"')) return true;
+  return LOOSE_JSON_SLIDES_RE.test(stripped);
+}
+
+function stripPresentationExportBlock(content) {
+  let cleaned = (content || '')
+    .replace(PRESENTATION_BLOCK_RE, '')
+    .replace(/```(?:json|asknexa-presentation)?\s*\n[\s\S]*?\n```/gi, '')
+    .trim();
+  const loose = cleaned.match(LOOSE_JSON_SLIDES_RE);
+  if (loose) cleaned = cleaned.replace(loose[0], '').trim();
+  return cleaned;
+}
+
+function extractPresentationData(content) {
+  if (!content) return null;
+
+  const fenced = content.match(PRESENTATION_BLOCK_RE);
+  if (fenced) {
+    try {
+      const data = JSON.parse(fenced[1].trim());
+      if (data && typeof data === 'object') return data;
+    } catch {
+      /* continue */
+    }
+  }
+
+  const fences = [...content.matchAll(/```(?:json|asknexa-presentation)?\s*\n([\s\S]*?)\n```/gi)];
+  for (const match of fences) {
+    try {
+      const data = JSON.parse(match[1].trim());
+      if (data && typeof data === 'object' && Array.isArray(data.slides)) return data;
+    } catch {
+      /* continue */
+    }
+  }
+
+  const stripped = content.trim();
+  if (stripped.startsWith('{')) {
+    try {
+      const data = JSON.parse(stripped);
+      if (data && typeof data === 'object' && Array.isArray(data.slides)) return data;
+    } catch {
+      /* continue */
+    }
+  }
+
+  const loose = content.match(LOOSE_JSON_SLIDES_RE);
+  if (loose) {
+    try {
+      const data = JSON.parse(loose[0]);
+      if (data && typeof data === 'object' && Array.isArray(data.slides)) return data;
+    } catch {
+      /* continue */
+    }
+  }
+
+  return null;
+}
+
+function parsePresentationFromData(data, limits = getPresentationLimits()) {
+  if (!data || typeof data !== 'object') return null;
+
+  const slidesRaw = data.slides;
+  if (!Array.isArray(slidesRaw) || !slidesRaw.length) return null;
+  if (slidesRaw.length > limits.max_slides) return null;
+
+  const slides = [];
+  for (const slide of slidesRaw) {
+    if (!slide || typeof slide !== 'object') return null;
+    const title = String(slide.title || '').trim();
+    const body = String(slide.body || '').replace(/\r\n/g, '\n').replace(/\r/g, '\n').trim();
+    const narratorText = String(slide.narrator_text || '').trim();
+    if (!title && !body) return null;
+    if (title.length > limits.max_title_chars) return null;
+    if (body.length > limits.max_body_chars) return null;
+    if (narratorText.length > limits.max_narrator_chars) return null;
+    slides.push({ title, body, narrator_text: narratorText });
+  }
+
+  const projectName = String(data.project_name || 'Chat export').trim() || 'Chat export';
+  const outputFilename = sanitizeClientOutputFilename(
+    data.output_filename || projectName,
+    'presentation.pptx',
+  );
+  return { project_name: projectName, output_filename: outputFilename, slides };
+}
+
+function parsePresentationFromChat(content, limits = getPresentationLimits()) {
+  const data = extractPresentationData(content);
+  if (!data) return null;
+  return parsePresentationFromData(data, limits);
+}
+
+function presentationDraftToDisplayText(draft) {
+  const lines = [
+    `## ${draft.project_name}`,
+    '',
+    `**Output file:** \`${draft.output_filename}\``,
+    '',
+  ];
+  draft.slides.forEach((slide, index) => {
+    const slideNum = index + 1;
+    lines.push(`### Slide ${slideNum}`, '');
+    lines.push(`**Title:** ${slide.title || `Slide ${slideNum}`}`);
+    if (slide.body) {
+      lines.push('', '**Slide main text:**', slide.body);
+    }
+    if (slide.narrator_text) {
+      lines.push('', '**Narration text:**', slide.narrator_text);
+    }
+    lines.push('');
+  });
+  return lines.join('\n').trim();
+}
+
+function getMessageDisplayContent(message) {
+  if (!message || message.role !== 'assistant') return message?.content || '';
+
+  if (message.presentation_export) {
+    const stripped = stripPresentationExportBlock(message.content || '');
+    if (!stripped || contentLooksLikePresentationJson(message.content)) {
+      const draft = parsePresentationExportObject(message.presentation_export);
+      if (draft) return presentationDraftToDisplayText(draft);
+    }
+    return stripped;
+  }
+
+  if (contentLooksLikePresentationJson(message.content)) {
+    const draft = parsePresentationFromChat(message.content);
+    if (draft) return presentationDraftToDisplayText(draft);
+    return stripPresentationExportBlock(message.content);
+  }
+
+  return message.content || '';
+}
+
+function formatChatDisplayHtml(text) {
+  let html = esc(text || '');
+  html = html.replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
+  html = html.replace(/`([^`]+)`/g, '<code class="msg-inline-code">$1</code>');
+  return html;
+}
+
+function parsePresentationExportObject(data, limits = getPresentationLimits()) {
+  if (!data || typeof data !== 'object') return null;
+  return parsePresentationFromData(data, limits);
+}
+
+function isPresentationExportable(content) {
+  return !!parsePresentationFromChat(content);
+}
+
+function isPresentationExportableMessage(message) {
+  if (!message) return false;
+  if (message.presentation_export) {
+    return !!parsePresentationExportObject(message.presentation_export);
+  }
+  return isPresentationExportable(message.content);
+}
+
+function buildChatPresentationProjectPayload(draft, messageId) {
+  return {
+    format: PRESENTATION_PROJECT_FORMAT,
+    version: PRESENTATION_PROJECT_VERSION,
+    exported_at: new Date().toISOString(),
+    project_name: draft.project_name,
+    output_filename: draft.output_filename,
+    template_mode: 'black',
+    template_original_name: null,
+    template_embedded: false,
+    template_base64: null,
+    voice: null,
+    slides: draft.slides.map((slide, index) => ({
+      id: `slide-chat-${messageId}-${index + 1}`,
+      title: slide.title,
+      body: slide.body,
+      narrator_text: slide.narrator_text,
+    })),
+    source: { message_id: messageId },
+  };
+}
+
+function exportChatPresentationDeck(messageId) {
+  const message = chatMessagesById.get(messageId);
+  if (!message) return;
+
+  const draft = message.presentation_export
+    ? parsePresentationExportObject(message.presentation_export)
+    : parsePresentationFromChat(message.content);
+  if (!draft) return;
+
+  const payload = buildChatPresentationProjectPayload(draft, messageId);
+  const exportName = `${sanitizeProjectExportBasename(draft.project_name)}.asknexa-project.json`;
+  downloadJsonFile(exportName, payload);
+}
+
 async function loadMessages() {
   const box = byId('chat-messages');
   if (!box) return;
   if (!activeSession) {
-    box.innerHTML = '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p></div>';
+    box.innerHTML =
+      '<div class="empty"><h3>Welcome to AskNexa</h3><p>Start a new chat below.</p><p class="empty-hint">Tip: ask for a slide deck from your documents, then use <strong>Export deck</strong> on the reply to open it in Presentations.</p></div>';
+    chatMessagesById.clear();
     return;
   }
+  await ensurePresentationLimits();
   const msgs = await api(`/chat/sessions/${activeSession}`);
-  box.innerHTML = msgs.map((m) => chatMessageHtml(m.role, m.content)).join('');
+  chatMessagesById.clear();
+  msgs.forEach((m) => {
+    if (m.id != null) chatMessagesById.set(m.id, m);
+  });
+  box.innerHTML = msgs.map((m) => chatMessageHtml(m)).join('');
   box.scrollTop = box.scrollHeight;
 }
 
-function chatMessageHtml(role, content) {
-  const body = esc(content);
+function chatMessageHtml(message) {
+  const { role, id: messageId = null } = message;
+  const displayContent = role === 'assistant' ? getMessageDisplayContent(message) : (message.content || '');
+  const body = role === 'assistant' ? formatChatDisplayHtml(displayContent) : esc(displayContent);
+
   if (role === 'assistant') {
+    const exportable = isPresentationExportableMessage(message);
+    const exportTitle = exportable
+      ? 'Download presentation project file for Presentations → Import project'
+      : 'Available when the response includes a presentation deck block';
+    const exportDisabled = exportable ? '' : ' disabled';
+    const idAttr = messageId != null ? ` data-message-id="${messageId}"` : '';
     return `<div class="msg assistant">
       <div class="msg-body">
         <div class="msg-content">${body}</div>
-        <button type="button" class="msg-copy-btn" title="Copy response" aria-label="Copy response">Copy</button>
+        <div class="msg-actions">
+          <button type="button" class="msg-action-btn msg-copy-btn" title="Copy response" aria-label="Copy response">Copy</button>
+          <button type="button" class="msg-action-btn msg-export-deck-btn"${idAttr}${exportDisabled} title="${esc(exportTitle)}" aria-label="Export deck">Export deck</button>
+        </div>
       </div>
     </div>`;
   }
@@ -428,7 +723,14 @@ async function copyTextToClipboard(text) {
   }
 }
 
-function handleChatCopyClick(event) {
+function handleChatMessageClick(event) {
+  const exportBtn = event.target.closest('.msg-export-deck-btn');
+  if (exportBtn && !exportBtn.disabled) {
+    const messageId = Number(exportBtn.dataset.messageId);
+    if (messageId) exportChatPresentationDeck(messageId);
+    return;
+  }
+
   const btn = event.target.closest('.msg-copy-btn');
   if (!btn) return;
   const content = btn.closest('.msg')?.querySelector('.msg-content')?.textContent;
@@ -436,10 +738,10 @@ function handleChatCopyClick(event) {
   const original = btn.textContent;
   copyTextToClipboard(content).then((ok) => {
     btn.textContent = ok ? 'Copied!' : 'Failed';
-    btn.classList.toggle('msg-copy-btn-failed', !ok);
+    btn.classList.toggle('msg-action-btn-failed', !ok);
     setTimeout(() => {
       btn.textContent = original;
-      btn.classList.remove('msg-copy-btn-failed');
+      btn.classList.remove('msg-action-btn-failed');
     }, 1500);
   });
 }
@@ -549,7 +851,7 @@ async function sendChat() {
   const empty = box?.querySelector('.empty');
   if (empty) empty.remove();
   if (box) {
-    box.insertAdjacentHTML('beforeend', chatMessageHtml('user', msg));
+    box.insertAdjacentHTML('beforeend', chatMessageHtml({ role: 'user', content: msg }));
     box.insertAdjacentHTML('beforeend', thinkingBubbleHtml([], 'Reading your question…'));
     box.scrollTop = box.scrollHeight;
   }
@@ -1737,7 +2039,7 @@ function bindEvents() {
   });
   byId('send-btn')?.addEventListener('click', sendChat);
   byId('stop-btn')?.addEventListener('click', stopChat);
-  byId('chat-messages')?.addEventListener('click', handleChatCopyClick);
+  byId('chat-messages')?.addEventListener('click', handleChatMessageClick);
   byId('use-rag')?.addEventListener('change', toggleChatDocPicker);
   byId('chat-doc-select-all')?.addEventListener('click', () => setAllChatDocSelection(true));
   byId('chat-doc-clear')?.addEventListener('click', () => setAllChatDocSelection(false));

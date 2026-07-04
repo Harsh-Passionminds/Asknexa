@@ -10,6 +10,7 @@ from app.config import get_settings
 from app.models.orm import AppSettings, ChatMessage, ChatSession
 from app.services.llm import ollama_service
 from app.services.retrieval import (
+    is_presentation_deck_request,
     is_synthesis_request,
     load_document_keywords,
     retrieve_for_qa,
@@ -107,6 +108,7 @@ async def generate_chat_response(
     model = await get_active_model(db)
     synthesis_mode: str | None = None
     coverage_report: list[str] | None = None
+    presentation_export: str | None = None
 
     history_result = await db.execute(
         select(ChatMessage)
@@ -130,6 +132,39 @@ async def generate_chat_response(
         response_text = await ollama_service.generate(
             prompt, model=model, system=system, operation_id=operation_id
         )
+    elif use_rag and is_presentation_deck_request(message):
+        synthesis_mode = "presentation"
+        effective_doc_ids = document_ids
+        if not effective_doc_ids:
+            from sqlalchemy import select as sql_select
+            from app.models.orm import Document
+
+            result = await db.execute(
+                sql_select(Document.id).where(
+                    Document.uploaded_by == user_id,
+                    Document.status == "indexed",
+                )
+            )
+            effective_doc_ids = [row[0] for row in result.all()]
+
+        if not effective_doc_ids:
+            response_text = (
+                "No indexed documents are available. Upload documents in the Documents tab "
+                "and select them for chat before requesting a slide deck."
+            )
+        else:
+            await report(operation_id, 12, "Building a slide deck from your documents…")
+            response_text, coverage_report, presentation_export = await run_synthesis_pipeline(
+                db,
+                user_id,
+                message,
+                effective_doc_ids,
+                model,
+                include_suggested=False,
+                show_sources=False,
+                operation_id=operation_id,
+                output_mode="presentation",
+            )
     elif use_rag and is_synthesis_request(message):
         synthesis_mode = "synthesis"
         effective_doc_ids = document_ids
@@ -152,7 +187,7 @@ async def generate_chat_response(
             )
         else:
             await report(operation_id, 12, "Preparing a detailed answer from your documents…")
-            response_text, coverage_report = await run_synthesis_pipeline(
+            response_text, coverage_report, _ = await run_synthesis_pipeline(
                 db,
                 user_id,
                 message,
@@ -220,7 +255,21 @@ async def generate_chat_response(
             prompt, model=model, system=system, operation_id=operation_id
         )
 
-    assistant_msg = ChatMessage(session_id=session.id, role="assistant", content=response_text)
+    assistant_msg = ChatMessage(
+        session_id=session.id,
+        role="assistant",
+        content=response_text,
+        presentation_export=presentation_export,
+    )
+    if presentation_export or synthesis_mode == "presentation":
+        from app.services.presentation_project_parser import normalize_presentation_message_storage
+
+        storage = normalize_presentation_message_storage(
+            assistant_msg.content,
+            assistant_msg.presentation_export,
+        )
+        assistant_msg.content = storage.display_content
+        assistant_msg.presentation_export = storage.export_json
     db.add(assistant_msg)
     await db.flush()
 

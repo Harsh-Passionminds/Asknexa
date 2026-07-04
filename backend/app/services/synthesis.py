@@ -179,6 +179,64 @@ def _format_facts_for_compose(facts: list[HarvestedFact], show_sources: bool) ->
     return "\n\n".join(parts)
 
 
+PRESENTATION_COMPOSE_SYSTEM = """You are AskNexa, creating slide decks from verified document facts.
+
+RULES:
+1. Use ONLY the verified facts for all factual slide content.
+2. Do not invent product specs, client names, certifications, numbers, or capabilities.
+3. Output EXACTLY one fenced code block with language tag asknexa-presentation containing valid JSON only.
+4. Do not write any text before or after the code block.
+5. JSON keys: project_name (string), output_filename (string ending in .pptx), slides (array).
+6. Each slide object must include:
+   - title (string): slide title
+   - body (string): slide main text as bullet points (use • or -)
+   - narrator_text (string): short spoken explanation of the bullet points on that slide
+7. Every slide must have a title and body. Prefer narrator_text on every slide.
+8. Cover major sections that have facts. Do not add slides with invented facts."""
+
+
+async def compose_presentation_output(
+    user_request: str,
+    facts: list[HarvestedFact],
+    model: str,
+    *,
+    max_slides: int,
+    operation_id: str | None = None,
+):
+    from app.services.presentation_project_parser import (
+        PresentationLimits,
+        finalize_presentation_chat_storage,
+    )
+
+    facts_text = _format_facts_for_compose(facts, show_sources=False)
+    prompt = (
+        f"User request:\n{user_request}\n\n"
+        "Verified facts grouped by document section:\n"
+        f"{facts_text}\n\n"
+        f"Create a slide deck with at most {max_slides} slides using ONLY these facts.\n"
+        "Respond with a single ```asknexa-presentation JSON block only (no other text). Example shape:\n"
+        "{\n"
+        '  "project_name": "Short deck title",\n'
+        '  "output_filename": "Short-deck-title.pptx",\n'
+        '  "slides": [\n'
+        '    {"title": "Slide title", "body": "• Point one\\n• Point two", "narrator_text": "Spoken explanation of these points."}\n'
+        "  ]\n"
+        "}\n"
+        "narrator_text should explain the bullet points on that slide."
+    )
+    raw = await ollama_service.generate(
+        prompt,
+        model=model,
+        system=PRESENTATION_COMPOSE_SYSTEM,
+        temperature=settings.rag_compose_temperature,
+        operation_id=operation_id,
+    )
+    return finalize_presentation_chat_storage(
+        raw,
+        limits=PresentationLimits.from_settings(max_slides=max_slides),
+    )
+
+
 async def compose_grounded_output(
     user_request: str,
     facts: list[HarvestedFact],
@@ -235,7 +293,8 @@ async def run_synthesis_pipeline(
     include_suggested: bool = True,
     show_sources: bool = True,
     operation_id: str | None = None,
-) -> tuple[str, list[str]]:
+    output_mode: str = "markdown",
+) -> tuple[str, list[str], str | None]:
     await report(operation_id, 15, "Reviewing sections in your documents…")
     sections = await load_document_sections(db, document_ids, user_id)
     keywords = await load_document_keywords(db, document_ids, user_id)
@@ -284,9 +343,23 @@ async def run_synthesis_pipeline(
             "Try selecting the master content file, re-uploading it to refresh section indexing, "
             "or asking about a specific section (e.g. Product Portfolio / KL Series).",
             coverage,
+            None,
         )
 
     await report(operation_id, 78, "Writing your content…")
+    if output_mode == "presentation":
+        from app.services.presentation_service import get_max_presentation_slides
+
+        max_slides = await get_max_presentation_slides(db)
+        storage = await compose_presentation_output(
+            message,
+            all_facts,
+            model,
+            max_slides=max_slides,
+            operation_id=operation_id,
+        )
+        return storage.display_content, coverage, storage.export_json
+
     grounded = await compose_grounded_output(message, all_facts, model, show_sources, operation_id)
     output_parts = [grounded]
 
@@ -297,7 +370,7 @@ async def run_synthesis_pipeline(
             "## Suggested enhancement content (not from source document)\n\n" + enhancement.strip()
         )
 
-    return "\n\n".join(output_parts), coverage
+    return "\n\n".join(output_parts), coverage, None
 
 
 def build_qa_prompt(

@@ -330,15 +330,54 @@ label { font-size: 0.8rem; color: var(--muted); }
 }
 
 .session-item {
-  padding: 0.55rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.45rem 0.4rem 0.45rem 0.75rem;
   border-radius: var(--radius-md);
   font-size: 0.8rem;
   cursor: pointer;
   margin-bottom: 0.15rem;
+  color: var(--text-secondary);
+}
+
+.session-item-title {
+  flex: 1;
+  min-width: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  color: var(--text-secondary);
+}
+
+.session-delete-btn {
+  flex-shrink: 0;
+  width: 1.35rem;
+  height: 1.35rem;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1;
+  cursor: pointer;
+  opacity: 0;
+}
+
+.session-item:hover .session-delete-btn,
+.session-item.active .session-delete-btn,
+.session-delete-btn:focus-visible {
+  opacity: 1;
+}
+
+.session-delete-btn:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--error);
+}
+
+.session-item.active .session-delete-btn:hover {
+  background: rgba(0, 0, 0, 0.2);
+  color: #fff;
 }
 .session-item:hover {
   background: rgba(255, 255, 255, 0.06);
@@ -457,6 +496,16 @@ label { font-size: 0.8rem; color: var(--muted); }
   margin-bottom: 0.5rem;
 }
 
+.chat-messages .empty .empty-hint {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+  max-width: 28rem;
+  margin-left: auto;
+  margin-right: auto;
+  line-height: 1.45;
+}
+
 .msg {
   max-width: 75%;
   margin-bottom: 0.85rem;
@@ -489,15 +538,33 @@ label { font-size: 0.8rem; color: var(--muted); }
 }
 
 .msg.assistant .msg-content {
-  padding-right: 3.25rem;
   white-space: pre-wrap;
   line-height: 1.55;
 }
 
-.msg-copy-btn {
-  position: absolute;
-  top: 0.45rem;
-  right: 0.45rem;
+.msg.assistant .msg-content strong {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.msg.assistant .msg-content .msg-inline-code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82em;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  padding: 0.05rem 0.3rem;
+}
+
+.msg-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  margin-top: 0.35rem;
+}
+
+.msg-action-btn {
   padding: 0.2rem 0.5rem;
   font-size: 0.7rem;
   font-weight: 500;
@@ -507,12 +574,19 @@ label { font-size: 0.8rem; color: var(--muted); }
   color: var(--muted);
   line-height: 1.2;
 }
-.msg-copy-btn:hover {
+
+.msg-action-btn:hover:not(:disabled) {
   color: var(--text);
   border-color: var(--muted);
   background: var(--bg-app);
 }
-.msg-copy-btn-failed {
+
+.msg-action-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.msg-action-btn-failed {
   color: var(--error);
   border-color: var(--error);
 }

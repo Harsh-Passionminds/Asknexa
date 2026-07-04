@@ -35,6 +35,8 @@ flowchart LR
     F --> G[Download .pptx]
 ```
 
+**From chat (v1.4+):** Ask for a slide deck with documents selected. When the assistant reply includes an `asknexa-presentation` block, **Export deck** on that message downloads the same project file format. Import it under **Presentations** → **Import project**.
+
 1. Open **Presentations** → add slides, voice, optional template  
 2. Enter **Project name** and **Output file name**  
 3. **Export project** → saves `My-Deck.asknexa-project.json` to Downloads  

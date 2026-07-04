@@ -2,6 +2,8 @@ from __future__ import annotations
 
 """Unified retrieval helpers for AskNexa Q&A and synthesis pipelines."""
 
+import re
+
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,7 +15,6 @@ from app.services.vector_store import list_document_chunks, search_similar
 settings = get_settings()
 
 SYNTHESIS_KEYWORDS = (
-    "presentation",
     "slides",
     "slide deck",
     "brochure",
@@ -36,6 +37,51 @@ def is_synthesis_request(message: str) -> bool:
     """Detect broad content-generation requests that need section coverage."""
     lower = message.lower()
     return any(keyword in lower for keyword in SYNTHESIS_KEYWORDS)
+
+
+PRESENTATION_DECK_KEYWORDS = (
+    "presentation",
+    "slide deck",
+    "slides",
+    "slide outline",
+    "powerpoint",
+    "pptx",
+    "ppt ",
+    "presentation deck",
+    "presentation outline",
+    "company deck",
+    "pitch deck",
+)
+
+_PRESENTATION_QUESTION_PREFIXES = (
+    "what is",
+    "what are",
+    "how do",
+    "how does",
+    "how to",
+    "explain",
+    "tell me about",
+    "describe",
+    "why is",
+    "why are",
+    "can you explain",
+)
+
+
+def is_presentation_deck_request(message: str) -> bool:
+    """Detect requests that should produce AskNexa presentation-format output."""
+    lower = message.lower().strip()
+    if any(lower.startswith(prefix) for prefix in _PRESENTATION_QUESTION_PREFIXES):
+        return False
+    if any(keyword in lower for keyword in PRESENTATION_DECK_KEYWORDS):
+        return True
+    if re.search(r"\b\d+\s*[- ]?slides?\b", lower):
+        return True
+    if "deck" in lower and any(
+        word in lower for word in ("create", "generate", "build", "make", "company", "pitch")
+    ):
+        return True
+    return False
 
 
 async def load_document_sections(

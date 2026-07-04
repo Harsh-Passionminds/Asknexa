@@ -24,6 +24,7 @@ from app.schemas import (
     ChatSessionResponse,
     MarketingTemplateRequest,
 )
+from app.services.chat_messages import serialize_chat_message
 from app.services.chat_progress import report
 from app.services.marketing_templates import build_marketing_prompt, get_template_list
 from app.services.rag_service import build_rag_context, generate_chat_response
@@ -61,8 +62,8 @@ async def _run_chat_background(
 
             result = {
                 "session_id": session.id,
-                "message": ChatMessageResponse.model_validate(user_msg).model_dump(mode="json"),
-                "assistant_message": ChatMessageResponse.model_validate(assistant_msg).model_dump(mode="json"),
+                "message": serialize_chat_message(user_msg).model_dump(mode="json"),
+                "assistant_message": serialize_chat_message(assistant_msg).model_dump(mode="json"),
                 "synthesis_mode": synthesis_mode,
                 "coverage_report": coverage_report,
             }
@@ -134,7 +135,7 @@ async def get_session_messages(
         .where(ChatMessage.session_id == session_id)
         .order_by(ChatMessage.created_at)
     )
-    return msg_result.scalars().all()
+    return [serialize_chat_message(message) for message in msg_result.scalars().all()]
 
 
 @router.delete("/sessions/{session_id}")
@@ -210,8 +211,8 @@ async def generate_marketing(
         )
         return ChatResponse(
             session_id=session.id,
-            message=ChatMessageResponse.model_validate(user_msg),
-            assistant_message=ChatMessageResponse.model_validate(assistant_msg),
+            message=serialize_chat_message(user_msg),
+            assistant_message=serialize_chat_message(assistant_msg),
             synthesis_mode=synthesis_mode,
             coverage_report=coverage_report,
         )
