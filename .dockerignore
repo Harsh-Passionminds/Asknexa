@@ -1,0 +1,7 @@
+frontend
+venv
+Dockerfile
+
+*.md
+.gitignore
+logs

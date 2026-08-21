@@ -34,7 +34,8 @@ class Settings(BaseSettings):
     default_admin_password: str = "AskNexa@Admin123"
 
     # Ollama LLM settings (CPU-optimized models for offline Linux servers)
-    ollama_base_url: str = "http://127.0.0.1:11434"
+    # ollama_base_url: str = "http://127.0.0.1:11434"
+    ollama_base_url: str = "http://ollama:11434"
     default_llm_model: str = "llama3.2:3b"
     available_llm_models: list[str] = [
         "llama3.2:3b",

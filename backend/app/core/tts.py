@@ -30,7 +30,14 @@ class TtsVoice:
 
     @property
     def config_path(self) -> Path:
-        return settings.tts_models_dir / f"{self.model_stem}.onnx.json"
+        candidates = [
+            settings.tts_models_dir / f"{self.model_stem}.onnx.json",
+            settings.tts_models_dir / f"{self.model_stem}.json",
+        ]
+        for path in candidates:
+            if path.is_file():
+                return path
+        return candidates[0]
 
 
 VOICES: dict[str, TtsVoice] = {
@@ -39,7 +46,7 @@ VOICES: dict[str, TtsVoice] = {
         label="American English — Male",
         locale="en-US",
         gender="male",
-        model_stem="en_US-lessac-medium",
+        model_stem="en_US-ryan-medium",
     ),
     "en_us_female": TtsVoice(
         id="en_us_female",
@@ -62,7 +69,22 @@ VOICES: dict[str, TtsVoice] = {
         gender="female",
         model_stem="en_GB-alba-medium",
     ),
+    "en_in_male": TtsVoice(
+        id="en_in_male",
+        label="Indian English — Male",
+        locale="en-IN",
+        gender="male",
+        model_stem="en_IN-dataset%3Dspicor-english-base%3Dljspeech-epochs%3D1089",
+    ),
+    "en_in_female": TtsVoice(
+        id="en_in_female",
+        label="Indian English — Female",
+        locale="en-IN",
+        gender="female",
+        model_stem="hindi_accent",
+    ),
 }
+
 
 
 def get_voice(voice_id: str) -> TtsVoice | None:

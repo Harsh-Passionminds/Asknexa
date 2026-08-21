@@ -18,6 +18,8 @@ class OllamaService:
 
     def __init__(self) -> None:
         self.base_url = settings.ollama_base_url.rstrip("/")
+        
+        
 
     async def generate(
         self,
@@ -31,7 +33,9 @@ class OllamaService:
         if operation_id and progress_tracker.is_cancelled(operation_id):
             raise ChatCancelledError()
 
-        model_name = model or settings.default_llm_model
+        # model_name = model or settings.default_llm_model
+        model_name = settings.default_llm_model
+        print(f"Using Ollama model: {model_name}")
         messages = []
         if system:
             messages.append({"role": "system", "content": system})

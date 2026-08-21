@@ -1030,11 +1030,16 @@ async function trackProgress(opId, elId) {
 }
 
 function voiceIdFromPrefs(accent, gender) {
+  const normalizedAccent = String(accent || 'en-US');
+  const normalizedGender = String(gender || 'female').toLowerCase();
   const map = {
     'en-US': { female: 'en_us_female', male: 'en_us_male' },
     'en-GB': { female: 'en_gb_female', male: 'en_gb_male' },
+    'en-IN': { female: 'en_in_female', male: 'en_in_male' },
   };
-  return map[accent]?.[gender] || 'en_us_female';
+  const mappedVoice = map[normalizedAccent]?.[normalizedGender];
+  if (mappedVoice) return mappedVoice;
+  return normalizedAccent === 'en-IN' ? 'en_in_male' : 'en_us_female';
 }
 
 function loadTtsPreferences() {

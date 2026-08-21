@@ -7,12 +7,18 @@ from collections.abc import AsyncGenerator
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
-
+from pathlib import Path
 from app.config import get_settings
 
+from pathlib import Path
 
 settings = get_settings()
-DATABASE_URL = f"sqlite+aiosqlite:///{settings.db_path}"
+# DATABASE_URL = f"sqlite+aiosqlite:///{settings.db_path}"
+BASE_DIR = Path(__file__).resolve().parent.parent.parent # project/data/database.db 
+DATABASE_PATH = BASE_DIR / "data" / "asknexa.db"
+DATABASE_URL = f"sqlite+aiosqlite:///{DATABASE_PATH}" 
+# DATABASE_URL = f"sqlite:///{DATABASE_PATH}"
+
 
 engine = create_async_engine(
     DATABASE_URL,
